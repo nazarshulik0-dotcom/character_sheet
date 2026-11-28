@@ -1,13 +1,11 @@
 /**
- * ВІТРУВІЙ • ЕНТРОПІЯ v3.4
+ * ВІТРУВІЙ • ЕНТРОПІЯ v3.4.1
  * Модуль 3: Комунікаційний хаб та інтеграції (aether_hub.js)
- * Склад:
- *  - EntropiaRustBridge (шлюз під майбутній ./pkg/entropia_sheet_wasm.js)
- *  - AetherLazyLoader (лінивий запуск та вивантаження iframe aether.html)
- *  - SkinsSyncController (живий слот #aether-skin-slot + анти-петля + дебаунс 350мс)
- *  - EntropiaBridge installer (безпечне розширення без перезапису)
- *  - IrminsulGateway + RaphaelAI (хроніка подій для Ірмінсуля та Рафаїла)
- *  - Міст передачі персонажа у «ЕТЕР» та «Карту Ентропії»
+ * Виправлення v3.4.1:
+ *  - Компактний пакет скіна (без дублювання state/skin) — вільно проходить у ntfy.sh
+ *  - Авто-очікування ініціалізації window.AetherSkins + буфер pendingRemoteSkin
+ *  - Імунітет до різниці годинників ПК/телефона для живих оновлень скіна
+ *  - Коректна обробка кнопки 📡 GM Sync (forcePush + без блокування локального postMessage)
  */
 
 (function () {
@@ -27,7 +25,6 @@
     { id: 'social',    name: 'Спілкування', icon: '🎭' }
   ];
 
-  // Спільний CLIENT_ID (узгоджений із sync_core.js) та локальне сховище blob-посилань аудіо
   const CLIENT_ID = window.ENTROPIA_CLIENT_ID || ('dev_' + Math.random().toString(36).slice(2, 10));
   window.ENTROPIA_CLIENT_ID = CLIENT_ID;
   window.ENTROPIA_LOCAL_AUDIO_BLOBS = window.ENTROPIA_LOCAL_AUDIO_BLOBS || {};
@@ -102,11 +99,6 @@
 
   /********************************************************************
    * 1. ШЛЮЗ RUST/WASM ОПТИМІЗАТОРА ТА ВІЗУАЛІЗАТОРА
-   * Контракт: ./pkg/entropia_sheet_wasm.js
-   *  - compute_dice_pool(base, wounds, skill_mod, extra_mod)
-   *  - roll_vitruvium_batch(dice_count)
-   *  - init_bio_canvas(canvas_id)
-   *  - update_visualizer_state(hp_ratio)
    ********************************************************************/
   const EntropiaRustBridge = {
     wasmInstance: null,
@@ -121,12 +113,10 @@
         }
         this.wasmInstance = mod;
         this.isReady = true;
-        console.log('🦀 [EntropiaRustBridge] Rust/WASM модуль активовано.');
         if (typeof mod.init_bio_canvas === 'function') {
           mod.init_bio_canvas('rust-bio-visualizer-canvas');
         }
       } catch (_) {
-        // Тихий JS-фолбек, поки .wasm ще не зібрано в /pkg/
         this.isReady = false;
       }
     },
@@ -174,7 +164,7 @@
   };
 
   /********************************************************************
-   * 2. ЛІНИВИЙ ЗАВАНТАЖУВАЧ «ЕТЕРУ» (НЕ ГРУЗИТЬ IFRAME ДО КЛІКУ)
+   * 2. ЛІНИВИЙ ЗАВАНТАЖУВАЧ «ЕТЕРУ»
    ********************************************************************/
   const AetherLazyLoader = (function () {
     let isLoaded = false;
@@ -189,9 +179,17 @@
         iframe.onload = () => {
           setTimeout(() => {
             broadcastCharacterToAether(getCurrentSheetCharacter(), isCurrentUserGM());
-            const st = getState();
-            if (st?.visualSkinState && iframe.contentWindow) {
-              try { iframe.contentWindow.postMessage(st.visualSkinState, '*'); } catch (_) {}
+            const liveSkin = SkinsSyncController.getLiveSkinPacket();
+            if (liveSkin && iframe.contentWindow) {
+              try {
+                iframe.contentWindow.postMessage({
+                  type: 'AETHER_SKIN_FORCE_SYNC',
+                  senderId: CLIENT_ID,
+                  state: liveSkin.state,
+                  skin: liveSkin.state,
+                  updatedAt: liveSkin.updatedAt
+                }, '*');
+              } catch (_) {}
             }
           }, 350);
         };
@@ -243,7 +241,7 @@
   })();
 
   /********************************************************************
-   * 3. КОНТРОЛЕР AETHER_SKINS.JS (ЖИВИЙ СЛОТ + АНТИ-ПЕТЛЯ + ДЕБАУНС)
+   * 3. КОНТРОЛЕР AETHER_SKINS.JS v3.4.1 (МІЖПРИСТРОЄВИЙ СИНХРОН)
    ********************************************************************/
   const SkinsSyncController = (function () {
     let lastAppliedGmMode = null;
@@ -252,8 +250,9 @@
     let isApplyingRemote = false;
     let cloudDebounceTimer = null;
     let hooksBound = false;
+    let pendingRemoteSkin = null;
+    let bindAttempts = 0;
 
-    // Єдиний постійний слот і прихована парковка, щоб #aether-skin-slot завжди існував у DOM
     let parkingEl = null;
     const persistentSlotEl = document.createElement('div');
     persistentSlotEl.id = 'aether-skin-slot';
@@ -275,7 +274,71 @@
       try { return JSON.stringify(obj); } catch (_) { return String(Date.now()); }
     }
 
-    // Викликається перед root.innerHTML = ... у safeRenderApp()
+    function extractSkinState(payload) {
+      if (!payload || typeof payload !== 'object') return null;
+      if (payload.state && typeof payload.state === 'object') return payload.state;
+      if (payload.skin && typeof payload.skin === 'object') return payload.skin;
+      if (payload.visualSkinState && typeof payload.visualSkinState === 'object') {
+        return extractSkinState(payload.visualSkinState);
+      }
+      // Якщо передали напряму сам об'єкт налаштувань скіна
+      if (!payload.type) return payload;
+      return null;
+    }
+
+    // Отримує актуальний скін (зі state або напряму з движка aether_skins.js)
+    function getLiveSkinPacket() {
+      const st = getState();
+      if (window.AetherSkins) {
+        let engineState = null;
+        try {
+          if (typeof window.AetherSkins.getState === 'function') engineState = window.AetherSkins.getState();
+          else if (typeof window.AetherSkins.exportState === 'function') engineState = window.AetherSkins.exportState();
+        } catch (_) {}
+        if (engineState && typeof engineState === 'object') {
+          return {
+            state: engineState,
+            updatedAt: Math.max(Number(st?.visualSkinState?.updatedAt) || 0, lastSyncedStamp || Date.now())
+          };
+        }
+      }
+      if (st?.visualSkinState) {
+        const sData = extractSkinState(st.visualSkinState);
+        if (sData) {
+          return {
+            state: sData,
+            updatedAt: Number(st.visualSkinState.updatedAt) || Date.now()
+          };
+        }
+      }
+      return null;
+    }
+
+    function applyToLocalEngine(skinData, stamp) {
+      if (!skinData) return false;
+      if (!window.AetherSkins) {
+        pendingRemoteSkin = { state: skinData, updatedAt: stamp };
+        return false;
+      }
+
+      isApplyingRemote = true;
+      try {
+        if (typeof window.AetherSkins.applyRemoteState === 'function') {
+          window.AetherSkins.applyRemoteState(skinData, stamp);
+        } else if (typeof window.AetherSkins.applyRemoteSkin === 'function') {
+          window.AetherSkins.applyRemoteSkin(skinData);
+        } else if (typeof window.AetherSkins.importState === 'function') {
+          window.AetherSkins.importState(skinData);
+        }
+        return true;
+      } catch (err) {
+        console.warn('[SkinsSyncController] Помилка застосування скіна:', err);
+        return false;
+      } finally {
+        setTimeout(() => { isApplyingRemote = false; }, 160);
+      }
+    }
+
     function detachSlotBeforeRender() {
       ensureParkingInBody();
       if (parkingEl && persistentSlotEl.parentNode !== parkingEl) {
@@ -283,7 +346,6 @@
       }
     }
 
-    // Викликається після root.innerHTML = ... — вставляє живий слот у якір шапки
     function reattachSlotAfterRender() {
       ensureParkingInBody();
       const anchor = document.getElementById('aether-skin-anchor');
@@ -292,7 +354,6 @@
       }
     }
 
-    // Оновлює GM-доступ ТІЛЬКИ коли роль реально змінилася (без зайвих MutationObserver-циклів)
     function syncGmRole(force = false) {
       const st = getState();
       const isGM = !!(st?.session?.loggedIn && st.session.role === 'gm');
@@ -303,23 +364,34 @@
       if (window.AetherSkins && typeof window.AetherSkins.setGMMode === 'function') {
         try { window.AetherSkins.setGMMode(isGM); } catch (_) {}
       }
+
+      // Якщо щойно зайшов гравець — просимо кімнату надіслати актуальний скін
+      if (st?.session?.loggedIn && !isGM && window.NetworkCore?.requestSkinFromRoom) {
+        setTimeout(() => window.NetworkCore.requestSkinFromRoom(), 400);
+      }
     }
 
-    // Відправка скіна від Майстра: локально/iframe одразу, у хмару — з дебаунсом 350 мс
-    function broadcastFromGM(skinPayload, pushToCloud = true) {
+    // Відправка скіна від Майстра (локально + iframe + хмара)
+    function broadcastFromGM(skinPayload, pushToCloud = true, forcePush = false) {
       if (isApplyingRemote || !skinPayload || typeof skinPayload !== 'object') return;
       const st = getState();
       if (!st) return;
 
-      const skinData = skinPayload.state || skinPayload.skin || skinPayload;
-      const hash = quickHash(skinData);
-      const stamp = Number(skinPayload.updatedAt) || Date.now();
+      const skinData = extractSkinState(skinPayload);
+      if (!skinData) return;
 
-      if (hash === lastSyncedHash && stamp <= lastSyncedStamp) return;
+      const hash = quickHash(skinData);
+      const stamp = forcePush ? Date.now() : (Number(skinPayload.updatedAt) || Date.now());
+
+      if (!forcePush && hash === lastSyncedHash && stamp <= lastSyncedStamp) return;
       lastSyncedHash = hash;
       lastSyncedStamp = stamp;
 
-      const packet = {
+      // Зберігаємо КОМПАКТНИЙ об'єкт без дублювання ключів
+      st.visualSkinState = { state: skinData, updatedAt: stamp };
+
+      // У iframe aether.html та BroadcastChannel передаємо обидва аліаси (локально ліміту 4KB немає)
+      const localBusPacket = {
         type: 'AETHER_SKIN_FORCE_SYNC',
         senderId: CLIENT_ID,
         state: skinData,
@@ -327,120 +399,117 @@
         updatedAt: stamp
       };
 
-      st.visualSkinState = packet;
-
       const aetherWin = AetherLazyLoader.getLoadedWindow();
       if (aetherWin) {
-        try { aetherWin.postMessage(packet, '*'); } catch (_) {}
+        try { aetherWin.postMessage(localBusPacket, '*'); } catch (_) {}
       }
 
       if (arkSyncChannel) {
-        try { arkSyncChannel.postMessage(packet); } catch (_) {}
+        try { arkSyncChannel.postMessage(localBusPacket); } catch (_) {}
       }
 
       if (pushToCloud && isCurrentUserGM()) {
         if (cloudDebounceTimer) clearTimeout(cloudDebounceTimer);
-        cloudDebounceTimer = setTimeout(() => {
-          if (window.NetworkCore && typeof window.NetworkCore.syncSkin === 'function') {
-            window.NetworkCore.syncSkin();
-          } else {
-            safeSaveLocal();
-          }
-        }, 350);
+        if (forcePush) {
+          if (window.NetworkCore?.syncSkin) window.NetworkCore.syncSkin(true);
+          else safeSaveLocal();
+        } else {
+          cloudDebounceTimer = setTimeout(() => {
+            if (window.NetworkCore?.syncSkin) window.NetworkCore.syncSkin(true);
+            else safeSaveLocal();
+          }, 300);
+        }
       } else {
         safeSaveLocal();
       }
     }
 
-    // Застосування скіна, який прийшов від Майстра з хмари або сусідньої вкладки
-    function applyRemote(syncPacket) {
-      if (!syncPacket || typeof syncPacket !== 'object') return;
-      if (syncPacket.senderId && syncPacket.senderId === CLIENT_ID) return;
+    // Прийом віддаленого скіна з хмари або сусідньої вкладки
+    function applyRemote(syncPacket, isHistory = false) {
+      if (!syncPacket || typeof syncPacket !== 'object') return false;
+      if (syncPacket.senderId && syncPacket.senderId === CLIENT_ID) return false;
 
       const st = getState();
-      const skinData = syncPacket.state || syncPacket.skin;
-      if (!st || !skinData) return;
+      const skinData = extractSkinState(syncPacket);
+      if (!st || !skinData) return false;
 
       const incTime = Number(syncPacket.updatedAt) || Date.now();
       const hash = quickHash(skinData);
-      if (incTime <= lastSyncedStamp || hash === lastSyncedHash) return;
 
-      lastSyncedStamp = incTime;
+      // Для історії ntfy дотримуємось хронології; для живого пакета ігноруємо різницю годинників
+      if (isHistory) {
+        if (incTime <= lastSyncedStamp) return false;
+      } else {
+        if (hash === lastSyncedHash && incTime <= lastSyncedStamp) return false;
+      }
+
+      lastSyncedStamp = Math.max(incTime, isHistory ? incTime : Date.now());
       lastSyncedHash = hash;
-
-      const cleanPacket = {
-        type: 'AETHER_SKIN_FORCE_SYNC',
-        senderId: syncPacket.senderId || 'remote',
-        state: skinData,
-        skin: skinData,
-        updatedAt: incTime
-      };
-
-      st.visualSkinState = cleanPacket;
+      st.visualSkinState = { state: skinData, updatedAt: incTime };
       safeSaveLocal();
 
-      // Блокуємо onSkinChange на час застосування, щоб уникнути відскоку назад у мережу
-      isApplyingRemote = true;
-      try {
-        if (window.AetherSkins) {
-          if (typeof window.AetherSkins.applyRemoteState === 'function') {
-            window.AetherSkins.applyRemoteState(skinData, incTime);
-          } else if (typeof window.AetherSkins.applyRemoteSkin === 'function') {
-            window.AetherSkins.applyRemoteSkin(skinData);
-          } else if (typeof window.AetherSkins.importState === 'function') {
-            window.AetherSkins.importState(skinData);
-          }
-        }
-      } catch (_) {
-      } finally {
-        setTimeout(() => { isApplyingRemote = false; }, 120);
-      }
+      applyToLocalEngine(skinData, incTime);
 
       const aetherWin = AetherLazyLoader.getLoadedWindow();
       if (aetherWin) {
-        try { aetherWin.postMessage(cleanPacket, '*'); } catch (_) {}
+        try {
+          aetherWin.postMessage({
+            type: 'AETHER_SKIN_FORCE_SYNC',
+            senderId: CLIENT_ID,
+            state: skinData,
+            skin: skinData,
+            updatedAt: incTime
+          }, '*');
+        } catch (_) {}
       }
+      return true;
     }
 
-    // Одноразова прив'язка після підключення aether_skins.js
+    // Прив'язка до aether_skins.js із авто-очікуванням готовності скрипту
     function bindAfterLoad() {
       ensureParkingInBody();
-      if (hooksBound || !window.AetherSkins) return;
-      hooksBound = true;
+      if (hooksBound) return;
 
+      if (!window.AetherSkins) {
+        if (bindAttempts < 24) {
+          bindAttempts++;
+          setTimeout(bindAfterLoad, 250);
+        }
+        return;
+      }
+
+      hooksBound = true;
       syncGmRole(true);
 
       if (typeof window.AetherSkins.onSkinChange === 'function') {
         window.AetherSkins.onSkinChange((skinState, updatedAt) => {
           if (isApplyingRemote) return;
-          const isGM = (typeof window.AetherSkins.isCurrentUserGM === 'function')
-            ? window.AetherSkins.isCurrentUserGM()
-            : isCurrentUserGM();
+          // Використовуємо надійну перевірку ролі (наш лист АБО движок)
+          const isGM = isCurrentUserGM() ||
+            (typeof window.AetherSkins.isCurrentUserGM === 'function' && window.AetherSkins.isCurrentUserGM());
           if (!isGM) return;
 
-          broadcastFromGM({ state: skinState, updatedAt: Number(updatedAt) || Date.now() }, true);
+          broadcastFromGM({ state: skinState, updatedAt: Number(updatedAt) || Date.now() }, true, false);
         });
       }
 
-      // Відновлюємо збережений скін кімнати без зайвого запису в хмару
+      // Якщо віддалений скін прилетів поки aether_skins.js ще вантажився — застосовуємо його зараз
+      if (pendingRemoteSkin) {
+        const p = pendingRemoteSkin;
+        pendingRemoteSkin = null;
+        applyToLocalEngine(p.state, p.updatedAt);
+        return;
+      }
+
+      // Інакше застосовуємо збережений скін кімнати з localStorage
       const st = getState();
       if (st?.visualSkinState) {
-        const saved = st.visualSkinState;
-        const sData = saved.state || saved.skin;
+        const sData = extractSkinState(st.visualSkinState);
         if (sData) {
-          lastSyncedStamp = Number(saved.updatedAt) || Date.now();
+          const stamp = Number(st.visualSkinState.updatedAt) || Date.now();
+          lastSyncedStamp = stamp;
           lastSyncedHash = quickHash(sData);
-          isApplyingRemote = true;
-          try {
-            if (typeof window.AetherSkins.applyRemoteState === 'function') {
-              window.AetherSkins.applyRemoteState(sData, lastSyncedStamp);
-            } else if (typeof window.AetherSkins.applyRemoteSkin === 'function') {
-              window.AetherSkins.applyRemoteSkin(sData);
-            }
-          } catch (_) {
-          } finally {
-            setTimeout(() => { isApplyingRemote = false; }, 120);
-          }
+          applyToLocalEngine(sData, stamp);
         }
       }
     }
@@ -450,6 +519,7 @@
       detachSlotBeforeRender,
       reattachSlotAfterRender,
       syncGmRole,
+      getLiveSkinPacket,
       broadcastFromGM,
       applyRemote,
       bindAfterLoad
@@ -487,7 +557,7 @@
       if (arkSyncChannel) {
         try { arkSyncChannel.postMessage({ type: 'IRMINSUL_EVENT', senderId: CLIENT_ID, entry }); } catch (_) {}
       }
-      if (window.NetworkCore && typeof window.NetworkCore.publishIrminsulEvent === 'function') {
+      if (window.NetworkCore?.publishIrminsulEvent) {
         window.NetworkCore.publishIrminsulEvent(entry);
       }
 
@@ -673,7 +743,7 @@
   }
 
   /********************************************************************
-   * 6. ЗАХИЩЕНИЙ МІСТ ENTROPIA BRIDGE (РОЗШИРЕННЯ БЕЗ ПЕРЕЗАПИСУ)
+   * 6. ЗАХИЩЕНИЙ МІСТ ENTROPIA BRIDGE
    ********************************************************************/
   function installEntropiaBridgeMethods() {
     const existing = (window.EntropiaBridge && typeof window.EntropiaBridge === 'object')
@@ -703,39 +773,36 @@
         if (newAudioState && typeof newAudioState === 'object') {
           st.audioState = { ...st.audioState, ...newAudioState, updatedAt: Date.now() };
         }
-        if (window.NetworkCore && typeof window.NetworkCore.syncAudio === 'function') {
-          window.NetworkCore.syncAudio();
-        }
+        window.NetworkCore?.syncAudio();
         safeRender();
       },
       publishMqttCustom: (subTopic, payloadObj, retain = false) => {
-        if (window.NetworkCore && typeof window.NetworkCore.publishCustom === 'function') {
-          window.NetworkCore.publishCustom(subTopic, payloadObj, retain);
-        }
+        window.NetworkCore?.publishCustom(subTopic, payloadObj, retain);
       }
     });
   }
 
   /********************************************************************
-   * 7. ВХІДНІ ПОВІДОМЛЕННЯ (POSTMESSAGE + BROADCAST_CHANNEL БЕЗ ЛУНИ)
+   * 7. ВХІДНІ ПОВІДОМЛЕННЯ (ЛОВИМО КНОПКУ 📡 GM SYNC БЕЗ ЛУНИ)
    ********************************************************************/
   function handleIncomingBridgeEvent(data, sourceWindow) {
     if (!data || typeof data !== 'object') return;
+    // Єдиний надійний захист від луни — перевірка нашого CLIENT_ID
     if (data.senderId && data.senderId === CLIENT_ID) return;
 
     const st = getState();
 
-    // Синхронізація скінів між Листом і Етером
+    // Кнопка 📡 GM Sync або подія оновлення скіна від aether_skins.js / aether.html
     if (data.type === 'AETHER_SKIN_FORCE_SYNC' || data.type === 'AETHER_SKIN_UPDATE') {
       if (isCurrentUserGM()) {
-        SkinsSyncController.broadcastFromGM(data, true);
+        // forcePush = true гарантує відправку навіть якщо пресет той самий
+        SkinsSyncController.broadcastFromGM(data, true, true);
       } else {
-        SkinsSyncController.applyRemote(data);
+        SkinsSyncController.applyRemote(data, false);
       }
       return;
     }
 
-    // Запит початкового стану від щойно відкритого Етеру або Карти
     if (data.type === 'REQUEST_CHARACTER_SYNC' || data.type === 'ARK_MAP_READY') {
       broadcastCharacterToAether(getCurrentSheetCharacter(), isCurrentUserGM());
 
@@ -749,10 +816,20 @@
           .filter(Boolean)
       };
 
+      const liveSkin = SkinsSyncController.getLiveSkinPacket();
+
       if (sourceWindow && sourceWindow !== window) {
         try { sourceWindow.postMessage(allCharsPayload, '*'); } catch (_) {}
-        if (st?.visualSkinState) {
-          try { sourceWindow.postMessage(st.visualSkinState, '*'); } catch (_) {}
+        if (liveSkin) {
+          try {
+            sourceWindow.postMessage({
+              type: 'AETHER_SKIN_FORCE_SYNC',
+              senderId: CLIENT_ID,
+              state: liveSkin.state,
+              skin: liveSkin.state,
+              updatedAt: liveSkin.updatedAt
+            }, '*');
+          } catch (_) {}
         }
       } else if (arkSyncChannel) {
         try { arkSyncChannel.postMessage(allCharsPayload); } catch (_) {}
@@ -761,8 +838,7 @@
   }
 
   window.addEventListener('message', (event) => {
-    // Відсікаємо власні postMessage, щоб виключити зациклення
-    if (event.source === window) return;
+    // Дозволяємо локальні AETHER_SKIN_* повідомлення від самої студії (без нашого senderId)
     handleIncomingBridgeEvent(event.data, event.source);
   });
 
@@ -772,7 +848,6 @@
     };
   }
 
-  // Експорт модулів та глобальних аліасів
   window.EntropiaRustBridge = EntropiaRustBridge;
   window.AetherLazyLoader = AetherLazyLoader;
   window.SkinsSyncController = SkinsSyncController;
