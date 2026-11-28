@@ -1,13 +1,12 @@
 /**
- * ВІТРУВІЙ • ЕНТРОПІЯ v3.4
- * Модуль 1: Автономний рушій 3D-кубиків та розрахунку пулів (dice_engine.js)
+ * ВІТРУВІЙ • ЕНТРОПІЯ v3.4.1
+ * Модуль 1: Чіткий 2D-рушій кубиків із SVG-кристалами (dice_engine.js)
  * Функції:
  *  - Розрахунок пулу кубиків від характеристик, травм, навичок та ситуативних модів
- *  - Справжні 6-гранні CSS 3D-куби (1x [+2], 2x [+1], 3x [0]) тільки на GPU-властивостях
- *  - Точковий рендер у #dice-roller-mount (без перезапису всього DOM і без багу при кліку на ХП)
- *  - Захист try/catch/finally + аварійний таймер розблокування кнопки
- *  - Прямий хук на window.EntropiaRustBridge (Rust/WASM) + крипто-фолбек crypto.getRandomValues
- *  - Легкий синтезований звук кидка (WebAudio) та вібровідгук на Android
+ *  - Чіткі 2D-плитки з векторними SVG-символами (+2 повний кристал, +1 половина, 0 порожньо)
+ *  - Плавна 2D-анімація кидка (тільки transform/opacity на GPU, без лагів на телефонах)
+ *  - Точковий патч #dice-roller-mount (кліки по ХП не перезапускають анімацію)
+ *  - Захист try/catch/finally + аварійний таймер + хук Rust/WASM + WebAudio SFX
  */
 
 (function () {
@@ -22,15 +21,14 @@
     { id: 'social',    name: 'Спілкування', icon: '🎭' }
   ];
 
-  // Відповідність 6 граней куба результатам системи «Вітрувій»
-  // front (+2), right/left (+1), top/bottom/back (0)
+  // Розподіл 6 граней системи «Вітрувій»: 1x (+2), 2x (+1), 3x (0)
   const DIE_FACES = [
-    { face: 'front',  points: 2, mode: 'full',  rx: 0,   ry: 0   },
-    { face: 'right',  points: 1, mode: 'half',  rx: 0,   ry: -90 },
-    { face: 'left',   points: 1, mode: 'half',  rx: 0,   ry: 90  },
-    { face: 'top',    points: 0, mode: 'empty', rx: -90, ry: 0   },
-    { face: 'bottom', points: 0, mode: 'empty', rx: 90,  ry: 0   },
-    { face: 'back',   points: 0, mode: 'empty', rx: 0,   ry: 180 }
+    { points: 2, mode: 'full'  },
+    { points: 1, mode: 'half'  },
+    { points: 1, mode: 'half'  },
+    { points: 0, mode: 'empty' },
+    { points: 0, mode: 'empty' },
+    { points: 0, mode: 'empty' }
   ];
 
   const SOUND_PREF_KEY = 'entropia_dice_sfx_enabled';
@@ -46,197 +44,141 @@
   } catch (_) {}
 
   /********************************************************************
-   * 1. АВТОІН'ЄКЦІЯ ОПТИМІЗОВАНИХ 3D-СТИЛІВ (GPU-ONLY)
+   * 1. АВТОІН'ЄКЦІЯ ЧИСТИХ 2D-СТИЛІВ (RETINA-CRISP, GPU-ONLY)
    ********************************************************************/
   function injectStyles() {
-    if (document.getElementById('entropia-dice-3d-styles')) return;
+    const old3d = document.getElementById('entropia-dice-3d-styles');
+    if (old3d) old3d.remove();
+    if (document.getElementById('entropia-dice-2d-styles')) return;
+
     const style = document.createElement('style');
-    style.id = 'entropia-dice-3d-styles';
+    style.id = 'entropia-dice-2d-styles';
     style.textContent = `
-      .dice-3d-stage {
+      .dice-2d-tray {
         display: flex;
         flex-wrap: wrap;
-        gap: 14px;
+        gap: 10px;
         justify-content: center;
         align-items: center;
-        padding: 10px 4px;
-        perspective: 720px;
+        padding: 6px 2px;
       }
 
-      .die-3d-slot {
+      .die-2d-card {
         position: relative;
-        width: 56px;
+        width: 58px;
         height: 68px;
+        border-radius: 14px;
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: flex-start;
-        perspective: 520px;
+        justify-content: center;
+        gap: 4px;
+        user-select: none;
+        will-change: transform, opacity;
+        border: 1.5px solid rgba(51, 65, 85, 0.75);
+        background: linear-gradient(160deg, rgba(15, 23, 42, 0.96), rgba(5, 9, 15, 0.98));
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
       }
 
-      .die-3d-cube {
-        --sz: 48px;
-        --hz: 24px;
-        position: relative;
-        width: var(--sz);
-        height: var(--sz);
-        transform-style: preserve-3d;
-        will-change: transform;
+      /* Грань +2: Повний кристал Ентропії */
+      .die-2d-card.tier-2 {
+        border-color: rgba(34, 211, 238, 0.85);
+        background: radial-gradient(circle at 50% 28%, rgba(34, 211, 238, 0.24), rgba(6, 78, 59, 0.36) 58%, rgba(5, 9, 15, 0.98));
+        box-shadow: 0 0 18px rgba(34, 211, 238, 0.22), inset 0 1px 0 rgba(165, 243, 252, 0.35);
       }
 
-      /* Активне обертання під час кидка */
-      .die-3d-cube.is-spinning {
-        animation: die3dSpin var(--spin-dur, 0.55s) linear infinite;
+      /* Грань +1: Половинка символу */
+      .die-2d-card.tier-1 {
+        border-color: rgba(125, 211, 252, 0.45);
+        background: linear-gradient(160deg, rgba(30, 41, 59, 0.92), rgba(10, 17, 30, 0.98));
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(186, 230, 253, 0.16);
       }
 
-      /* Плавне приземлення саме на випалу грань */
-      .die-3d-cube.is-landing {
-        animation: die3dLand 0.58s cubic-bezier(0.2, 0.9, 0.25, 1.06) both;
+      /* Грань 0: Порожньо */
+      .die-2d-card.tier-0 {
+        border-color: rgba(51, 65, 85, 0.45);
+        background: linear-gradient(160deg, rgba(15, 23, 42, 0.65), rgba(5, 9, 15, 0.92));
+        opacity: 0.72;
+      }
+
+      /* Кутові мітки на плитках +2 */
+      .die-2d-card.tier-2::before {
+        content: '';
+        position: absolute;
+        inset: 3px;
+        border-radius: 10px;
+        border: 1px solid rgba(34, 211, 238, 0.2);
+        pointer-events: none;
+      }
+
+      /* Активний кидок (плавне 2D погойдування) */
+      .die-2d-card.is-rolling {
+        border-color: rgba(34, 211, 238, 0.5);
+        background: radial-gradient(circle at 50% 40%, rgba(34, 211, 238, 0.15), rgba(15, 23, 42, 0.95));
+        animation: die2dHop 0.38s ease-in-out infinite;
         animation-delay: var(--delay, 0ms);
       }
 
-      /* Зафіксований стан (НЕ перезапускає анімацію при оновленні ХП або статів) */
-      .die-3d-cube.is-settled {
-        transform: rotateX(var(--tx, 0deg)) rotateY(var(--ty, 0deg));
+      /* Приземлення з м'яким пружинним відскоком */
+      .die-2d-card.is-landing {
+        animation: die2dDrop 0.42s cubic-bezier(0.22, 1.15, 0.36, 1) both;
+        animation-delay: var(--delay, 0ms);
       }
 
-      .die-3d-face {
+      .die-2d-card.is-settled {
+        transform: none;
+      }
+
+      /* Кільцевий імпульс-спалах на +2 */
+      .die-2d-ring {
         position: absolute;
-        inset: 0;
-        border-radius: 10px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        backface-visibility: hidden;
-        -webkit-backface-visibility: hidden;
-        user-select: none;
-        border: 1.5px solid rgba(51, 65, 85, 0.9);
-        background: linear-gradient(145deg, rgba(15, 23, 42, 0.96), rgba(5, 9, 15, 0.98));
-        box-shadow: inset 0 0 12px rgba(15, 23, 42, 0.85);
-      }
-
-      /* Геометрія 6 граней куба */
-      .die-3d-face.face-front  { transform: rotateY(0deg)    translateZ(var(--hz)); }
-      .die-3d-face.face-right  { transform: rotateY(90deg)   translateZ(var(--hz)); }
-      .die-3d-face.face-left   { transform: rotateY(-90deg)  translateZ(var(--hz)); }
-      .die-3d-face.face-top    { transform: rotateX(90deg)   translateZ(var(--hz)); }
-      .die-3d-face.face-bottom { transform: rotateX(-90deg)  translateZ(var(--hz)); }
-      .die-3d-face.face-back   { transform: rotateY(180deg)  translateZ(var(--hz)); }
-
-      /* Колірне кодування граней за результатом */
-      .die-3d-face.val-2 {
-        border-color: rgba(34, 211, 238, 0.9);
-        background: radial-gradient(circle at 30% 25%, rgba(34, 211, 238, 0.28), rgba(6, 78, 59, 0.45) 60%, rgba(5, 9, 15, 0.98));
-        box-shadow: inset 0 0 14px rgba(34, 211, 238, 0.45);
-      }
-      .die-3d-face.val-1 {
-        border-color: rgba(148, 163, 184, 0.65);
-        background: radial-gradient(circle at 30% 25%, rgba(56, 189, 248, 0.14), rgba(15, 23, 42, 0.95));
-      }
-      .die-3d-face.val-0 {
-        border-color: rgba(51, 65, 85, 0.65);
-        color: #475569;
-        font-weight: 900;
-        font-size: 13px;
-      }
-
-      /* Половинка символу 💠 без важких фільтрів */
-      .die-half-sym {
-        position: relative;
-        width: 26px;
-        height: 26px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .die-half-sym .sym-ghost {
-        font-size: 20px;
-        opacity: 0.18;
-      }
-      .die-half-sym .sym-lit {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 20px;
-        clip-path: inset(0 50% 0 0);
-      }
-
-      /* Світлове кільце-спалах при випадінні повного символу (+2) */
-      .die-crit-ring {
-        position: absolute;
-        top: 0;
-        left: 4px;
-        width: 48px;
-        height: 48px;
-        border-radius: 14px;
+        inset: -2px;
+        border-radius: 16px;
         border: 2px solid #22d3ee;
         pointer-events: none;
         opacity: 0;
-        animation: dieCritBurst 0.65s ease-out forwards;
-        animation-delay: calc(var(--delay, 0ms) + 220ms);
+        animation: die2dBurst 0.55s ease-out forwards;
+        animation-delay: calc(var(--delay, 0ms) + 140ms);
       }
 
-      /* Легкий ентропійний глітч на 0 при приземленні */
-      .die-3d-slot.is-glitch-land .die-3d-cube.is-landing {
-        animation: die3dLand 0.52s cubic-bezier(0.2, 0.9, 0.25, 1.06) both,
-                   dieEntropyJitter 0.22s steps(2, end) calc(var(--delay, 0ms) + 420ms);
-      }
-
-      .die-badge-pts {
-        margin-top: 6px;
+      .die-2d-pts {
         font-size: 10px;
         font-weight: 900;
         line-height: 1;
-        padding: 2px 6px;
-        border-radius: 6px;
+        letter-spacing: 0.03em;
+        padding: 2px 7px;
+        border-radius: 999px;
       }
 
-      @keyframes die3dSpin {
-        0%   { transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale3d(0.92, 0.92, 0.92); }
-        50%  { transform: rotateX(180deg) rotateY(220deg) rotateZ(90deg) scale3d(1.06, 1.06, 1.06); }
-        100% { transform: rotateX(360deg) rotateY(440deg) rotateZ(180deg) scale3d(0.92, 0.92, 0.92); }
+      @keyframes die2dHop {
+        0%, 100% { transform: translate3d(0, 0, 0) rotate(-4deg) scale(0.94); }
+        50%      { transform: translate3d(0, -8px, 0) rotate(4deg) scale(1.04); }
       }
 
-      @keyframes die3dLand {
+      @keyframes die2dDrop {
         0% {
-          transform: translate3d(0, -28px, 40px)
-                     rotateX(calc(var(--tx, 0deg) - var(--spin-x, 360deg)))
-                     rotateY(calc(var(--ty, 0deg) - var(--spin-y, 360deg)))
-                     scale3d(0.7, 0.7, 0.7);
-          opacity: 0.35;
+          transform: translate3d(0, -20px, 0) rotate(var(--tilt, -6deg)) scale(0.78);
+          opacity: 0;
         }
-        65% {
-          transform: translate3d(0, 4px, 0)
-                     rotateX(calc(var(--tx, 0deg) + 10deg))
-                     rotateY(calc(var(--ty, 0deg) - 8deg))
-                     scale3d(1.06, 1.06, 1.06);
+        68% {
+          transform: translate3d(0, 3px, 0) rotate(1.5deg) scale(1.05);
           opacity: 1;
         }
         100% {
-          transform: translate3d(0, 0, 0)
-                     rotateX(var(--tx, 0deg))
-                     rotateY(var(--ty, 0deg))
-                     scale3d(1, 1, 1);
+          transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
           opacity: 1;
         }
       }
 
-      @keyframes dieCritBurst {
-        0%   { transform: scale3d(0.85, 0.85, 1); opacity: 0.95; }
-        100% { transform: scale3d(1.45, 1.45, 1); opacity: 0; }
-      }
-
-      @keyframes dieEntropyJitter {
-        0%, 100% { opacity: 1; }
-        50%      { opacity: 0.55; }
+      @keyframes die2dBurst {
+        0%   { transform: scale(0.92); opacity: 0.9; }
+        100% { transform: scale(1.28); opacity: 0; }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .die-3d-cube.is-spinning,
-        .die-3d-cube.is-landing,
-        .die-crit-ring {
+        .die-2d-card.is-rolling,
+        .die-2d-card.is-landing,
+        .die-2d-ring {
           animation: none !important;
         }
       }
@@ -245,7 +187,58 @@
   }
 
   /********************************************************************
-   * 2. ДОПОМІЖНІ ФУНКЦІЇ, СИНТЕЗ ЗВУКУ ТА ВІБРАЦІЯ
+   * 2. ЧІТКІ ВЕКТОРНІ SVG-ІКОНКИ ДЛЯ ГРАНЕЙ КУБИКА
+   ********************************************************************/
+  function getFaceSvg(mode) {
+    if (mode === 'full') {
+      return `
+        <svg viewBox="0 0 36 36" class="w-8 h-8" aria-hidden="true">
+          <defs>
+            <linearGradient id="entropiaCrystalFull" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#67e8f9" />
+              <stop offset="55%" stop-color="#22d3ee" />
+              <stop offset="100%" stop-color="#34d399" />
+            </linearGradient>
+          </defs>
+          <polygon points="18,3 31,18 18,33 5,18" fill="url(#entropiaCrystalFull)" fill-opacity="0.24" stroke="url(#entropiaCrystalFull)" stroke-width="2" stroke-linejoin="round" />
+          <polygon points="18,8 26,18 18,28 10,18" fill="url(#entropiaCrystalFull)" />
+          <polygon points="18,8 26,18 18,18" fill="#ecfeff" fill-opacity="0.45" />
+          <circle cx="18" cy="18" r="2.2" fill="#05090f" />
+        </svg>
+      `;
+    }
+
+    if (mode === 'half') {
+      return `
+        <svg viewBox="0 0 36 36" class="w-8 h-8" aria-hidden="true">
+          <polygon points="18,3 31,18 18,33 5,18" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="3 2" stroke-linejoin="round" />
+          <polygon points="18,3 18,33 5,18" fill="#38bdf8" fill-opacity="0.22" stroke="#7dd3fc" stroke-width="1.8" stroke-linejoin="round" />
+          <polygon points="18,8 18,28 10,18" fill="#7dd3fc" />
+          <line x1="18" y1="3" x2="18" y2="33" stroke="#bae6fd" stroke-width="1.2" />
+        </svg>
+      `;
+    }
+
+    if (mode === 'spin') {
+      return `
+        <svg viewBox="0 0 36 36" class="w-7 h-7 animate-spin" style="animation-duration:0.75s;" aria-hidden="true">
+          <polygon points="18,4 30,18 18,32 6,18" fill="none" stroke="#22d3ee" stroke-width="2" stroke-dasharray="10 6" />
+          <circle cx="18" cy="18" r="3" fill="#34d399" />
+        </svg>
+      `;
+    }
+
+    // Порожня грань (0)
+    return `
+      <svg viewBox="0 0 36 36" class="w-7 h-7" aria-hidden="true">
+        <polygon points="18,6 29,18 18,30 7,18" fill="none" stroke="#334155" stroke-width="1.6" stroke-linejoin="round" />
+        <line x1="13" y1="18" x2="23" y2="18" stroke="#475569" stroke-width="2" stroke-linecap="round" />
+      </svg>
+    `;
+  }
+
+  /********************************************************************
+   * 3. ДОПОМІЖНІ ФУНКЦІЇ, СИНТЕЗ ЗВУКУ ТА ВІБРАЦІЯ
    ********************************************************************/
   function esc(val) {
     if (val === null || val === undefined) return '';
@@ -285,7 +278,6 @@
     return (id && st?.characters?.[id]) ? st.characters[id] : null;
   }
 
-  // Криптографічно чесний рандом (0..max-1) як фолбек для Rust/WASM
   function secureRandomInt(max) {
     if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
       const buf = new Uint32Array(1);
@@ -305,36 +297,34 @@
       const now = audioCtx.currentTime;
 
       if (phase === 'throw') {
-        // Короткі сухі кліки обертання кубів
         for (let i = 0; i < 3; i++) {
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
           osc.type = 'triangle';
-          osc.frequency.setValueAtTime(220 + i * 75, now + i * 0.07);
-          osc.frequency.exponentialRampToValueAtTime(90, now + i * 0.07 + 0.04);
-          gain.gain.setValueAtTime(0.06, now + i * 0.07);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.045);
+          osc.frequency.setValueAtTime(240 + i * 70, now + i * 0.065);
+          osc.frequency.exponentialRampToValueAtTime(95, now + i * 0.065 + 0.04);
+          gain.gain.setValueAtTime(0.055, now + i * 0.065);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.045);
           osc.connect(gain);
           gain.connect(audioCtx.destination);
-          osc.start(now + i * 0.07);
-          osc.stop(now + i * 0.07 + 0.05);
+          osc.start(now + i * 0.065);
+          osc.stop(now + i * 0.065 + 0.05);
         }
       } else if (phase === 'land') {
-        // Кристалічний резонанс, якщо випали повні символи (+2)
-        const baseFreq = critCount > 0 ? 523.25 : 196.0;
+        const baseFreq = critCount > 0 ? 523.25 : 210.0;
         const osc = audioCtx.createOscillator();
         const gain = audioCtx.createGain();
         osc.type = critCount > 0 ? 'sine' : 'triangle';
         osc.frequency.setValueAtTime(baseFreq, now);
         if (critCount > 0) {
-          osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.5, now + 0.14);
+          osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.5, now + 0.13);
         }
-        gain.gain.setValueAtTime(critCount > 0 ? 0.09 : 0.05, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        gain.gain.setValueAtTime(critCount > 0 ? 0.085 : 0.045, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
         osc.start(now);
-        osc.stop(now + 0.26);
+        osc.stop(now + 0.24);
       }
     } catch (_) {}
   }
@@ -348,7 +338,7 @@
   }
 
   /********************************************************************
-   * 3. МАТЕМАТИКА ПУЛУ (СТАТИ, ТРАВМИ, НАВИЧКИ, МОДИФІКАТОРИ)
+   * 4. МАТЕМАТИКА ПУЛУ (СТАТИ, ТРАВМИ, НАВИЧКИ, МОДИФІКАТОРИ)
    ********************************************************************/
   function getWoundCount(char, statId) {
     return (char?.wounds?.[statId] || []).filter(Boolean).length;
@@ -389,29 +379,6 @@
     return Math.max(0, base - Math.floor(woundCount / 2) + diceMod + extra);
   }
 
-  // Підбір 3D-грані під числовий результат (працює і з Rust, і з JS)
-  function mapRollItemTo3DFace(rawPick) {
-    const pts = Number(rawPick?.points) || 0;
-    let candidates;
-    if (pts >= 2) {
-      candidates = DIE_FACES.filter(f => f.points === 2);
-    } else if (pts === 1) {
-      candidates = DIE_FACES.filter(f => f.points === 1);
-    } else {
-      candidates = DIE_FACES.filter(f => f.points === 0);
-    }
-    const chosen = candidates[secureRandomInt(candidates.length)] || DIE_FACES[5];
-    return {
-      points: chosen.points,
-      mode: chosen.mode,
-      face: chosen.face,
-      rx: chosen.rx,
-      ry: chosen.ry,
-      spinX: (1 + secureRandomInt(2)) * 360,
-      spinY: (1 + secureRandomInt(2)) * 360
-    };
-  }
-
   function generateDiceBatch(diceCount) {
     if (diceCount <= 0) return [];
     if (
@@ -422,7 +389,13 @@
       try {
         const rustRaw = window.EntropiaRustBridge.rollDiceBatch(diceCount);
         if (Array.isArray(rustRaw) && rustRaw.length === diceCount) {
-          return rustRaw.map(mapRollItemTo3DFace);
+          return rustRaw.map(item => {
+            const pts = Number(item?.points) || 0;
+            return {
+              points: pts >= 2 ? 2 : (pts === 1 ? 1 : 0),
+              mode: pts >= 2 ? 'full' : (pts === 1 ? 'half' : 'empty')
+            };
+          });
         }
       } catch (_) {}
     }
@@ -430,77 +403,49 @@
     const out = [];
     for (let i = 0; i < diceCount; i++) {
       const f = DIE_FACES[secureRandomInt(DIE_FACES.length)];
-      out.push({
-        points: f.points,
-        mode: f.mode,
-        face: f.face,
-        rx: f.rx,
-        ry: f.ry,
-        spinX: (1 + secureRandomInt(2)) * 360,
-        spinY: (1 + secureRandomInt(2)) * 360
-      });
+      out.push({ points: f.points, mode: f.mode });
     }
     return out;
   }
 
   /********************************************************************
-   * 4. РЕНДЕР 3D-КУБІВ ТА ПАНЕЛІ СТОЛУ КИДКІВ
+   * 5. РЕНДЕР ЧІТКИХ 2D-КУБІВ ТА ПАНЕЛІ СТОЛУ КИДКІВ
    ********************************************************************/
-  function renderCubeFacesHTML() {
+  function renderRollingTileHTML(idx) {
+    const delayMs = (idx % 4) * 55;
     return `
-      <div class="die-3d-face face-front val-2"><span class="text-xl leading-none">💠</span></div>
-      <div class="die-3d-face face-right val-1"><div class="die-half-sym"><span class="sym-ghost">💠</span><span class="sym-lit">💠</span></div></div>
-      <div class="die-3d-face face-left val-1"><div class="die-half-sym"><span class="sym-ghost">💠</span><span class="sym-lit">💠</span></div></div>
-      <div class="die-3d-face face-top val-0">0</div>
-      <div class="die-3d-face face-bottom val-0">0</div>
-      <div class="die-3d-face face-back val-0">0</div>
-    `;
-  }
-
-  function renderSpinningCubeHTML(idx) {
-    const dur = (0.48 + (idx % 3) * 0.09).toFixed(2) + 's';
-    return `
-      <div class="die-3d-slot">
-        <div class="die-3d-cube is-spinning" style="--spin-dur:${dur};">
-          ${renderCubeFacesHTML()}
-        </div>
-        <span class="die-badge-pts bg-slate-900 text-cyan-400 border border-cyan-500/30">...</span>
+      <div class="die-2d-card is-rolling" style="--delay:${delayMs}ms;">
+        ${getFaceSvg('spin')}
+        <span class="die-2d-pts bg-slate-900 text-cyan-400 border border-cyan-500/30">...</span>
       </div>
     `;
   }
 
-  function renderResultCubeHTML(r, idx, animateLanding) {
-    // Сумісність зі старими записами журналу, де ще не було rx/ry
-    const fallbackFace = r.points === 2
-      ? DIE_FACES[0]
-      : (r.points === 1 ? DIE_FACES[1] : DIE_FACES[5]);
+  function renderResultTileHTML(r, idx, animateLanding) {
+    const pts = Number(r?.points) || 0;
+    const mode = r?.mode || (pts >= 2 ? 'full' : (pts === 1 ? 'half' : 'empty'));
+    const tierClass = pts >= 2 ? 'tier-2' : (pts === 1 ? 'tier-1' : 'tier-0');
+    const stateClass = animateLanding ? 'is-landing' : 'is-settled';
+    const delayMs = idx * 50;
+    const tiltDeg = (idx % 2 === 0 ? -7 : 7) + 'deg';
 
-    const rx = (typeof r.rx === 'number') ? r.rx : fallbackFace.rx;
-    const ry = (typeof r.ry === 'number') ? r.ry : fallbackFace.ry;
-    const spinX = r.spinX || 360;
-    const spinY = r.spinY || 360;
-    const delayMs = idx * 55;
+    const badgeClass = pts >= 2
+      ? 'bg-cyan-400/20 text-cyan-200 border border-cyan-400/50'
+      : pts === 1
+      ? 'bg-sky-500/15 text-sky-200 border border-sky-400/35'
+      : 'bg-slate-900 text-slate-500 border border-slate-800';
 
-    const cubeStateClass = animateLanding ? 'is-landing' : 'is-settled';
-    const glitchClass = (animateLanding && r.points === 0) ? 'is-glitch-land' : '';
-
-    const badgeStyle = r.points === 2
-      ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
-      : r.points === 1
-      ? 'bg-slate-800 text-slate-200 border border-slate-600/60'
-      : 'bg-slate-900/90 text-slate-500 border border-slate-800';
+    const label = pts >= 2 ? 'Повний символ (+2)' : pts === 1 ? 'Половинка (+1)' : 'Порожньо (0)';
 
     return `
-      <div class="die-3d-slot ${glitchClass}" style="--delay:${delayMs}ms;">
-        ${(animateLanding && r.points === 2) ? `<div class="die-crit-ring" style="--delay:${delayMs}ms;"></div>` : ''}
-        <div
-          class="die-3d-cube ${cubeStateClass}"
-          style="--tx:${rx}deg; --ty:${ry}deg; --spin-x:${spinX}deg; --spin-y:${spinY}deg; --delay:${delayMs}ms;"
-          title="${r.points === 2 ? 'Повний символ (+2)' : r.points === 1 ? 'Половинка (+1)' : 'Порожньо (0)'}"
-        >
-          ${renderCubeFacesHTML()}
-        </div>
-        <span class="die-badge-pts ${badgeStyle}">+${r.points}</span>
+      <div
+        class="die-2d-card ${tierClass} ${stateClass}"
+        style="--delay:${delayMs}ms; --tilt:${tiltDeg};"
+        title="${label}"
+      >
+        ${(animateLanding && pts >= 2) ? `<div class="die-2d-ring" style="--delay:${delayMs}ms;"></div>` : ''}
+        ${getFaceSvg(mode)}
+        <span class="die-2d-pts ${badgeClass}">+${pts}</span>
       </div>
     `;
   }
@@ -540,10 +485,10 @@
         <div class="flex items-center justify-between gap-2 border-b border-slate-800 pb-3 relative z-10">
           <div>
             <div class="flex items-center gap-2">
-              <h2 class="text-sm font-black uppercase tracking-wider text-white">🎲 3D-Стіл Кидків «Вітрувія»</h2>
+              <h2 class="text-sm font-black uppercase tracking-wider text-white">🎲 Стіл Кидків «Вітрувія»</h2>
               ${wasmBadge}
             </div>
-            <p class="text-xs text-slate-400">Незалежний рендер — кліки по ХП більше не перекидають куби</p>
+            <p class="text-xs text-slate-400">Миттєвий 2D-лоток — кліки по ХП не скидають куби</p>
           </div>
           <div class="flex items-center gap-2">
             <button
@@ -627,46 +572,50 @@
           ${isRolling ? 'disabled' : ''}
           class="w-full py-3.5 rounded-xl font-black uppercase tracking-wider text-sm transition-all relative z-10 active:scale-[0.98] disabled:opacity-65 bg-gradient-to-r from-cyan-500 via-emerald-400 to-lime-400 hover:brightness-110 text-slate-950 shadow-[0_0_22px_rgba(16,185,129,0.35)]"
         >
-          ${isRolling ? '🎲 3D-куби в польоті...' : `🎲 Кинути ${pool} куб. на «${selStat.name}»`}
+          ${isRolling ? '🎲 Кидаємо кубики...' : `🎲 Кинути ${pool} куб. на «${selStat.name}»`}
         </button>
 
-        <!-- 3D-лоток результатів -->
-        <div class="p-4 rounded-2xl bg-slate-950/95 border border-slate-800 min-h-[152px] flex flex-col justify-between space-y-3 relative z-10">
+        <!-- 2D-лоток результатів -->
+        <div class="p-4 rounded-2xl bg-slate-950/95 border border-slate-800 min-h-[146px] flex flex-col justify-between space-y-3 relative z-10">
           ${
             isRolling
               ? `
-                <div class="dice-3d-stage">
+                <div class="dice-2d-tray py-3">
                   ${Array.from({ length: Math.max(1, st.diceRoller.rollingCount || 1) })
-                    .map((_, i) => renderSpinningCubeHTML(i))
+                    .map((_, i) => renderRollingTileHTML(i))
                     .join('')}
                 </div>
               `
               : lastRoll
               ? `
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
                   <div>
                     <span class="text-xs font-bold text-white">${lastRoll.statIcon} ${esc(lastRoll.statName)}</span>
                     <span class="text-[11px] text-slate-500 ml-1.5">(${esc(lastRoll.time)})</span>
                   </div>
                   <div class="flex items-center gap-2">
-                    <span class="text-[11px] text-slate-400">💠×${lastRoll.countTwo || 0} • ½×${lastRoll.countOne || 0}</span>
+                    <span class="text-[11px] font-semibold text-slate-400">
+                      <span class="text-cyan-300">◆×${lastRoll.countTwo || 0}</span> ·
+                      <span class="text-sky-300">◧×${lastRoll.countOne || 0}</span> ·
+                      <span class="text-slate-500">◇×${lastRoll.countZero || 0}</span>
+                    </span>
                     <span class="px-3 py-1 rounded-xl font-black text-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
                       ${lastRoll.totalScore}
                     </span>
                   </div>
                 </div>
-                <div class="dice-3d-stage">
+                <div class="dice-2d-tray">
                   ${
                     (lastRoll.results && lastRoll.results.length > 0)
-                      ? lastRoll.results.map((r, idx) => renderResultCubeHTML(r, idx, justRolled)).join('')
+                      ? lastRoll.results.map((r, idx) => renderResultTileHTML(r, idx, justRolled)).join('')
                       : `<div class="text-xs text-red-400 font-bold py-4">Пул кубиків дорівнює 0! ${lastRoll.flatBonus ? `(Бонус балів: +${lastRoll.flatBonus})` : ''}</div>`
                   }
                 </div>
               `
               : `
-                <div class="flex flex-col items-center justify-center py-6 text-center text-slate-500">
-                  <div class="text-2xl mb-1">💠</div>
-                  <div class="text-xs font-semibold">3D-стіл кидків готовий</div>
+                <div class="flex flex-col items-center justify-center py-6 text-center text-slate-500 gap-1.5">
+                  ${getFaceSvg('full')}
+                  <div class="text-xs font-semibold">Стіл кидків готовий</div>
                 </div>
               `
           }
@@ -676,7 +625,7 @@
   }
 
   /********************************************************************
-   * 5. ТОЧКОВИЙ ПАТЧ DOM ТА ЗАХИЩЕНИЙ ПРОЦЕС КИДКА
+   * 6. ТОЧКОВИЙ ПАТЧ DOM ТА ЗАХИЩЕНИЙ ПРОЦЕС КИДКА
    ********************************************************************/
   function patchDOM() {
     const char = getActiveChar();
@@ -757,7 +706,6 @@
       window.safeRenderApp();
     }
 
-    // Аварійний запобіжник від вічного зависання на мобільних
     if (rollFailSafeTimer) clearTimeout(rollFailSafeTimer);
     rollFailSafeTimer = setTimeout(() => {
       if (st.diceRoller.isRolling) {
@@ -825,13 +773,12 @@
         patchRollLogIfMounted();
 
         if (settleTimer) clearTimeout(settleTimer);
-        const settleDelay = Math.min(1200, 650 + diceCount * 55);
+        const settleDelay = Math.min(1000, 520 + diceCount * 50);
         settleTimer = setTimeout(() => {
           st.diceRoller.justRolled = false;
         }, settleDelay);
       }
 
-      // Ізольована мережева синхронізація після оновлення екрана
       if (rollRecord) {
         try { window.IrminsulGateway?.recordEvent('DICE_ROLL', rollRecord); } catch (_) {}
 
@@ -839,7 +786,6 @@
           try { window.NetworkCore.syncRoll(rollRecord); } catch (_) {}
           try { window.NetworkCore.syncCharacter(char.id); } catch (_) {}
         } else {
-          // Фолбек для сумісності зі старим index.html до фінальної збірки
           if (typeof window.syncSingleCharacterToCloud === 'function') {
             try { window.syncSingleCharacterToCloud(char.id); } catch (_) {}
           }
@@ -848,10 +794,9 @@
           }
         }
       }
-    }, 380);
+    }, 340);
   }
 
-  // Публічне API модуля
   window.EntropiaDiceEngine = {
     init: injectStyles,
     getWoundCount,
@@ -868,7 +813,6 @@
     roll
   };
 
-  // Глобальні аліаси для зворотньої сумісності з кнопками в index.html
   window.selectDiceStat = selectStat;
   window.changeExtraDiceMod = changeExtraMod;
   window.rollVitruviumDice = roll;
