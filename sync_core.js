@@ -1,12 +1,10 @@
 /**
- * ВІТРУВІЙ • ЕНТРОПІЯ v3.4
+ * ВІТРУВІЙ • ЕНТРОПІЯ v3.4.1
  * Модуль 2: Автономне мережеве ядро синхронізації (sync_core.js)
- * Функції:
- *  - MQTT (з ротацією 3 брокерів) + ntfy.sh (SSE + історія) + Firebase REST (опціонально)
- *  - Жорсткий захист від петель (senderId === CLIENT_ID + строге порівняння updatedAt >)
- *  - Роздільні мікро-пакети < 3.6 KB (char, roll, locks, skin, audio, babylon_audio, irminsul)
- *  - Таймаути 3 сек (AbortController) і захист від Rate Limit 429
- *  - Автоматичне перепідключення на смартфонах після розблокування екрана
+ * Виправлення v3.4.1:
+ *  - Компактний пакет скіна { type: 'skin', state, updatedAt } + ліміт 3.9 KB для ntfy.sh
+ *  - Автоматичний хендшейк request_skin (гравець просить тему при вході, Майстер відповідає)
+ *  - Чіткий поділ isHistory (хронологія) vs live-пакети (імунітет до розбіжності годинників)
  */
 
 (function () {
@@ -14,7 +12,7 @@
 
   const DEFAULT_ROOM_CODE = 'entropia-main';
   const STORAGE_KEY = 'vitruvium_entropia_v10_sync';
-  const NTFY_MAX_BYTES = 3600;
+  const NTFY_MAX_BYTES = 3900;
   const DEFAULT_TIMEOUT_MS = 3000;
 
   const MQTT_BROKERS = [
@@ -23,7 +21,6 @@
     'wss://test.mosquitto.org:8081/mqtt'
   ];
 
-  // Єдиний ідентифікатор цієї вкладки для всіх модулів (sync_core + aether_hub)
   const CLIENT_ID = window.ENTROPIA_CLIENT_ID || ('dev_' + Math.random().toString(36).slice(2, 10));
   window.ENTROPIA_CLIENT_ID = CLIENT_ID;
 
@@ -33,12 +30,10 @@
   let ntfyEventSource = null;
   let firebasePollInterval = null;
   let lastPingReplyAt = 0;
+  let lastSkinReplyAt = 0;
   let lastResumeCheckAt = 0;
   let isStarted = false;
 
-  /********************************************************************
-   * 1. ДОПОМІЖНІ ФУНКЦІЇ ТА БЕЗПЕЧНИЙ FETCH ІЗ ТАЙМАУТОМ
-   ********************************************************************/
   function getState() {
     return window.state || null;
   }
@@ -104,13 +99,11 @@
   }
 
   function normalizeCharSafe(raw) {
-    if (typeof window.normalizeCharacter === 'function') return window.normalizeCharacter(raw);
-    return raw;
+    return (typeof window.normalizeCharacter === 'function') ? window.normalizeCharacter(raw) : raw;
   }
 
   function normalizeTrackSafe(raw) {
-    if (typeof window.normalizeTrack === 'function') return window.normalizeTrack(raw);
-    return raw;
+    return (typeof window.normalizeTrack === 'function') ? window.normalizeTrack(raw) : raw;
   }
 
   function compactCharPacket(char) {
@@ -122,7 +115,6 @@
       hp = calc.hp;
       maxHp = calc.maxHp;
     }
-    // Залишаємо лише 3 останні кидки всередині картки, щоб гарантовано влізти в ліміт ntfy.sh
     return {
       ...char,
       hp,
@@ -140,7 +132,7 @@
   }
 
   /********************************************************************
-   * 2. ПУБЛІКАЦІЯ МІКРО-ПАКЕТІВ (MQTT + РЕЗЕРВНИЙ NTFY.SH)
+   * 2. ПУБЛІКАЦІЯ МІКРО-ПАКЕТІВ (MQTT + NTFY.SH)
    ********************************************************************/
   function publishPacket(mqttTopic, packetObj, { retain = false, sendNtfy = true } = {}) {
     const st = getState();
@@ -157,35 +149,43 @@
       } catch (_) {}
     }
 
-    if (sendNtfy && byteLengthUtf8(jsonStr) < NTFY_MAX_BYTES) {
-      const { ntfyTopic } = getCloudTopics();
-      fetchWithTimeout(`https://ntfy.sh/${ntfyTopic}`, {
-        method: 'POST',
-        body: jsonStr
-      }, DEFAULT_TIMEOUT_MS).then((res) => {
-        if (res && res.ok && st?.cloud) {
-          st.cloud.httpReady = true;
-          st.cloud.lastSyncTime = nowTimeLabel();
-          safeUpdateBadge();
-        }
-      }).catch(() => {});
+    if (sendNtfy) {
+      const size = byteLengthUtf8(jsonStr);
+      if (size < NTFY_MAX_BYTES) {
+        const { ntfyTopic } = getCloudTopics();
+        fetchWithTimeout(`https://ntfy.sh/${ntfyTopic}`, {
+          method: 'POST',
+          body: jsonStr
+        }, DEFAULT_TIMEOUT_MS).then((res) => {
+          if (res && res.ok && st?.cloud) {
+            st.cloud.httpReady = true;
+            st.cloud.lastSyncTime = nowTimeLabel();
+            safeUpdateBadge();
+          }
+        }).catch(() => {});
+      } else {
+        console.warn(`[NetworkCore] Пакет ${packetObj.type} (${size} Б) перевищив ліміт ntfy.sh — пішов лише через MQTT.`);
+      }
     }
   }
 
   /********************************************************************
-   * 3. ОБРОБКА ВХІДНИХ ПАКЕТІВ (АНТИ-ПЕТЛЯ + ТОЧКОВІ ПАТЧІ)
+   * 3. ОБРОБКА ВХІДНИХ ПАКЕТІВ (АНТИ-ПЕТЛЯ + ЖИВИЙ СИНХРОН СКІНІВ)
    ********************************************************************/
-  function applyIncomingPacket(packet, triggerRender = true) {
+  function applyIncomingPacket(packet, triggerRender = true, isHistory = false) {
     const st = getState();
     if (!st || !packet || typeof packet !== 'object') return false;
-
-    // 1. Відсікаємо власні пакети, що повернулися луною
     if (packet.senderId && packet.senderId === CLIENT_ID) return false;
+
+    // Запит актуального скіна від нового гравця
+    if (packet.type === 'request_skin') {
+      if (!isHistory) handleSkinRequest();
+      return false;
+    }
 
     let changed = false;
     let onlyRollChanged = false;
 
-    // Видалення персонажа
     if (packet.type === 'delete_char' && packet.charId) {
       const delTime = Number(packet.deletedAt) || Date.now();
       st.deletedChars[packet.charId] = Math.max(delTime, Number(st.deletedChars[packet.charId]) || 0);
@@ -199,7 +199,6 @@
       }
     }
 
-    // Оновлення одного персонажа (суворе '>' виключає повторний рендер того самого стану)
     if (packet.type === 'char' && packet.char && packet.char.id) {
       const incoming = normalizeCharSafe(packet.char);
       const delTime = Number(st.deletedChars[incoming.id]) || 0;
@@ -215,7 +214,6 @@
       }
     }
 
-    // Мікро-пакет одного нового кидка кубиків
     if (packet.type === 'roll' && packet.roll && packet.roll.id) {
       const exists = (st.campaignRollLogs || []).some(r => r && r.id === packet.roll.id);
       if (!exists) {
@@ -225,17 +223,12 @@
       }
     }
 
-    // Мікро-пакет сюжетних замків
     if ((packet.type === 'locks' || packet.narrativeLocks) && packet.narrativeLocks) {
       const incT = Number(packet.narrativeLocks.updatedAt) || 0;
       const locT = Number(st.narrativeLocks?.updatedAt) || 0;
       if (incT > locT) {
-        if (typeof packet.narrativeLocks.hideMap === 'boolean') {
-          st.narrativeLocks.hideMap = packet.narrativeLocks.hideMap;
-        }
-        if (typeof packet.narrativeLocks.hideIrminsul === 'boolean') {
-          st.narrativeLocks.hideIrminsul = packet.narrativeLocks.hideIrminsul;
-        }
+        if (typeof packet.narrativeLocks.hideMap === 'boolean') st.narrativeLocks.hideMap = packet.narrativeLocks.hideMap;
+        if (typeof packet.narrativeLocks.hideIrminsul === 'boolean') st.narrativeLocks.hideIrminsul = packet.narrativeLocks.hideIrminsul;
         st.narrativeLocks.updatedAt = incT;
         if (
           st.session.role !== 'gm' &&
@@ -249,14 +242,17 @@
       }
     }
 
-    // Мікро-пакет візуального скіна ATELIER STUDIO
-    if ((packet.type === 'skin' || packet.visualSkinState) && packet.visualSkinState) {
+    // Візуальний скін (підтримуємо як новий компактний формат { type: 'skin', state }, так і старий visualSkinState)
+    if (packet.type === 'skin' || packet.visualSkinState) {
+      const skinPayload = packet.visualSkinState
+        ? { ...packet.visualSkinState, senderId: packet.senderId }
+        : { state: packet.state || packet.skin, updatedAt: packet.updatedAt || packet.sentAt, senderId: packet.senderId };
+
       if (typeof window.applyIncomingSkinSync === 'function') {
-        try { window.applyIncomingSkinSync(packet.visualSkinState); } catch (_) {}
+        try { window.applyIncomingSkinSync(skinPayload, isHistory); } catch (_) {}
       }
     }
 
-    // Мікро-пакет аудіо-пульта (плейлисти + стан плеєра)
     if (packet.type === 'audio' || packet.audioState || Array.isArray(packet.audioTracks)) {
       if (Array.isArray(packet.audioPlaylists)) {
         const merged = new Set([...(st.audioPlaylists || []), ...packet.audioPlaylists.map(String)]);
@@ -295,7 +291,6 @@
       }
     }
 
-    // Повний об'єкт (ручний імпорт бекапу або читання з Firebase REST)
     if (packet.deletedChars && typeof packet.deletedChars === 'object') {
       Object.keys(packet.deletedChars).forEach(delId => {
         const dTime = Number(packet.deletedChars[delId]) || 0;
@@ -342,7 +337,6 @@
       }
     }
 
-    // Автовибір першого персонажа для Майстра, якщо ще нічого не обрано
     if (st.session?.loggedIn && st.session.role === 'gm' && !st.session.activeCharId) {
       const list = Object.values(st.characters).filter(c =>
         st.session.gmCategory === 'npcs' ? c.isNpc : !c.isNpc
@@ -361,7 +355,6 @@
       safeUpdateBadge();
 
       if (triggerRender) {
-        // Якщо прийшов тільки чужий кидок — патчемо лише журнал, не чіпаючи решту сторінки
         const logMount = document.getElementById('roll-log-mount');
         if (onlyRollChanged && logMount && typeof window.renderRollLogBox === 'function' && typeof window.getActiveCharacter === 'function') {
           const activeChar = window.getActiveCharacter();
@@ -397,7 +390,6 @@
 
     const { mqttCharPrefix } = getCloudTopics();
     publishPacket(mqttCharPrefix + charId, { type: 'char', char: compact }, { retain: true, sendNtfy: true });
-
     if (st.firebaseDbUrl) pushCharToFirebaseRest(charId, compact);
   }
 
@@ -412,7 +404,6 @@
       charId,
       deletedAt: st.deletedChars[charId] || Date.now()
     }, { retain: true, sendNtfy: true });
-
     if (st.firebaseDbUrl) deleteCharFromFirebaseRest(charId);
   }
 
@@ -431,13 +422,45 @@
     publishPacket(mqttLocksTopic, { type: 'locks', narrativeLocks: st.narrativeLocks }, { retain: true, sendNtfy: true });
   }
 
-  function syncSkin() {
+  // Компактна відправка скіна (без подвоєння) у MQTT + ntfy.sh + Firebase
+  function syncSkin(sendViaNtfy = true) {
     const st = getState();
-    if (!st || !st.visualSkinState) return;
+    if (!st) return;
+    const live = window.SkinsSyncController?.getLiveSkinPacket() || st.visualSkinState;
+    if (!live) return;
+
+    const skinData = live.state || live.skin || live;
+    if (!skinData || typeof skinData !== 'object') return;
+    const stamp = Number(live.updatedAt) || Date.now();
+
+    st.visualSkinState = { state: skinData, updatedAt: stamp };
     safeSaveLocal();
+
     const { mqttSkinTopic } = getCloudTopics();
-    publishPacket(mqttSkinTopic, { type: 'skin', visualSkinState: st.visualSkinState }, { retain: true, sendNtfy: true });
-    if (st.firebaseDbUrl) pushSkinStateToFirebaseRest(st.visualSkinState);
+    publishPacket(
+      mqttSkinTopic,
+      { type: 'skin', state: skinData, updatedAt: stamp },
+      { retain: true, sendNtfy: sendViaNtfy }
+    );
+
+    if (st.firebaseDbUrl) {
+      pushSkinStateToFirebaseRest({ state: skinData, updatedAt: stamp });
+    }
+  }
+
+  // Запит теми кімнати від гравця при підключенні
+  function requestSkinFromRoom() {
+    const { mqttPingTopic } = getCloudTopics();
+    publishPacket(mqttPingTopic, { type: 'request_skin' }, { retain: false, sendNtfy: true });
+  }
+
+  // Відповідь Майстра на запит теми (з 3-секундним кулдауном, йде в MQTT + ntfy.sh)
+  function handleSkinRequest() {
+    if (!window.isCurrentUserGM?.()) return;
+    const now = Date.now();
+    if (now - lastSkinReplyAt < 3000) return;
+    lastSkinReplyAt = now;
+    setTimeout(() => syncSkin(true), 150);
   }
 
   function syncAudio() {
@@ -466,32 +489,33 @@
     } catch (_) {}
   }
 
-  // Відповідь на ping із 6-секундним кулдауном (тільки через MQTT, без спаму в ntfy.sh)
   function handleIncomingPing() {
     const st = getState();
     if (!st) return;
     const now = Date.now();
-    if (now - lastPingReplyAt < 6000) return;
+    if (now - lastPingReplyAt < 5000) return;
     lastPingReplyAt = now;
 
-    const jitter = 200 + Math.floor(Math.random() * 600);
+    const jitter = 180 + Math.floor(Math.random() * 450);
     setTimeout(() => {
-      if (!mqttClient || !mqttClient.connected) return;
       const t = getCloudTopics();
-      Object.values(st.characters || {}).forEach(c => {
-        publishPacket(t.mqttCharPrefix + c.id, { type: 'char', char: compactCharPacket(c) }, { retain: true, sendNtfy: false });
-      });
-      publishPacket(t.mqttLocksTopic, { type: 'locks', narrativeLocks: st.narrativeLocks }, { retain: true, sendNtfy: false });
-      if (st.visualSkinState) {
-        publishPacket(t.mqttSkinTopic, { type: 'skin', visualSkinState: st.visualSkinState }, { retain: true, sendNtfy: false });
+      if (mqttClient && mqttClient.connected) {
+        Object.values(st.characters || {}).forEach(c => {
+          publishPacket(t.mqttCharPrefix + c.id, { type: 'char', char: compactCharPacket(c) }, { retain: true, sendNtfy: false });
+        });
+        publishPacket(t.mqttLocksTopic, { type: 'locks', narrativeLocks: st.narrativeLocks }, { retain: true, sendNtfy: false });
+        if (st.audioState?.isPlaying) {
+          publishPacket(t.mqttAudioTopic, {
+            type: 'audio',
+            audioPlaylists: st.audioPlaylists || [],
+            audioTracks: (st.audioTracks || []).filter(tr => !tr.isLocalBlob).slice(0, 30),
+            audioState: st.audioState
+          }, { retain: true, sendNtfy: false });
+        }
       }
-      if (st.audioState?.isPlaying) {
-        publishPacket(t.mqttAudioTopic, {
-          type: 'audio',
-          audioPlaylists: st.audioPlaylists || [],
-          audioTracks: (st.audioTracks || []).filter(tr => !tr.isLocalBlob).slice(0, 30),
-          audioState: st.audioState
-        }, { retain: true, sendNtfy: false });
+      // Майстер завжди відповідає актуальним скіном по обох каналах
+      if (window.isCurrentUserGM?.()) {
+        syncSkin(true);
       }
     }, jitter);
   }
@@ -512,21 +536,18 @@
       if (!text) return;
 
       let anyChanged = false;
-      const lines = text.trim().split('\n');
-      for (const line of lines) {
+      for (const line of text.trim().split('\n')) {
         if (!line) continue;
         try {
           const wrapper = JSON.parse(line);
           if (wrapper && wrapper.event === 'message' && wrapper.message) {
             const inner = JSON.parse(wrapper.message);
-            if (applyIncomingPacket(inner, false)) anyChanged = true;
+            if (applyIncomingPacket(inner, false, true)) anyChanged = true;
           }
         } catch (_) {}
       }
       if (anyChanged) safeRender();
-    } catch (_) {
-      // Таймаут або офлайн — тихо працюємо далі
-    }
+    } catch (_) {}
   }
 
   function initNtfyStream() {
@@ -550,11 +571,9 @@
           if (wrapper && wrapper.event === 'message' && wrapper.message) {
             const packet = JSON.parse(wrapper.message);
             if (!packet || packet.senderId === CLIENT_ID) return;
-            if (packet.type === 'ping') {
-              handleIncomingPing();
-              return;
-            }
-            applyIncomingPacket(packet, true);
+            if (packet.type === 'ping') { handleIncomingPing(); return; }
+            if (packet.type === 'request_skin') { handleSkinRequest(); return; }
+            applyIncomingPacket(packet, true, false);
           }
         } catch (_) {}
       };
@@ -588,10 +607,7 @@
     if (mqttConnectTimer) clearTimeout(mqttConnectTimer);
     if (mqttReconnectTimer) clearTimeout(mqttReconnectTimer);
     if (mqttClient) {
-      try {
-        mqttClient.removeAllListeners();
-        mqttClient.end(true);
-      } catch (_) {}
+      try { mqttClient.removeAllListeners(); mqttClient.end(true); } catch (_) {}
       mqttClient = null;
     }
 
@@ -600,7 +616,7 @@
 
     try {
       mqttClient = window.mqtt.connect(brokerUrl, {
-        clientId: 'vitruv34_' + CLIENT_ID + '_' + Math.floor(Math.random() * 9999),
+        clientId: 'vitruv341_' + CLIENT_ID + '_' + Math.floor(Math.random() * 9999),
         protocolVersion: 4,
         clean: true,
         connectTimeout: 4500,
@@ -634,6 +650,9 @@
       ], { qos: 0 }, (err) => {
         if (!err) {
           publishPacket(t.mqttPingTopic, { type: 'ping' }, { retain: false, sendNtfy: false });
+          if (!window.isCurrentUserGM?.()) {
+            publishPacket(t.mqttPingTopic, { type: 'request_skin' }, { retain: false, sendNtfy: false });
+          }
         }
       });
     });
@@ -643,7 +662,6 @@
         const packet = JSON.parse(buf.toString());
         if (!packet || packet.senderId === CLIENT_ID) return;
 
-        // Хроніка Ірмінсуля
         if (topic.endsWith('/irminsul')) {
           if (packet.id && !(st.irminsulLog || []).some(e => e.id === packet.id)) {
             st.irminsulLog = [packet, ...(st.irminsulLog || [])].slice(0, 120);
@@ -651,7 +669,6 @@
           return;
         }
 
-        // Команди мікшера Вавилонії (гучність трансляції, SFX-педи, ембієнт)
         if (topic.endsWith('/babylon_audio')) {
           if (packet.type === 'BABYLON_AUDIO_SYNC' && window.BabylonPlaylistManager) {
             if (!window.isCurrentUserGM?.() && packet.audioState) {
@@ -661,12 +678,10 @@
           return;
         }
 
-        if (packet.type === 'ping') {
-          handleIncomingPing();
-          return;
-        }
+        if (packet.type === 'ping') { handleIncomingPing(); return; }
+        if (packet.type === 'request_skin') { handleSkinRequest(); return; }
 
-        applyIncomingPacket(packet, true);
+        applyIncomingPacket(packet, true, false);
       } catch (_) {}
     });
 
@@ -728,11 +743,9 @@
       const data = await res.json();
       if (data?.state && typeof window.applyIncomingSkinSync === 'function') {
         window.applyIncomingSkinSync({
-          type: 'AETHER_SKIN_FORCE_SYNC',
           state: data.state,
-          skin: data.state,
           updatedAt: Number(data.updatedAt) || Date.now()
-        });
+        }, false);
       }
     } catch (_) {}
   }
@@ -746,14 +759,14 @@
       const res = await fetchWithTimeout(`${cleanUrl}/vitruvium_${r}.json`, {}, DEFAULT_TIMEOUT_MS);
       if (res && res.ok) {
         const data = await res.json();
-        if (data) applyIncomingPacket(data, true);
+        if (data) applyIncomingPacket(data, true, false);
       }
     } catch (_) {}
     await pullSkinStateFromFirebaseRest();
   }
 
   /********************************************************************
-   * 8. СТАРТ, РУЧНА СИНХРОНІЗАЦІЯ ТА МОБІЛЬНЕ ВІДНОВЛЕННЯ З ФОНУ
+   * 8. СТАРТ, РУЧНА СИНХРОНІЗАЦІЯ ТА МОБІЛЬНЕ ВІДНОВЛЕННЯ
    ********************************************************************/
   function startAll() {
     const st = getState();
@@ -776,23 +789,24 @@
 
     await fetchNtfyHistory();
 
-    // Відправляємо актуальні дані через MQTT (без заливання ntfy)
     const t = getCloudTopics();
     if (mqttClient && mqttClient.connected) {
       Object.keys(st.characters || {}).forEach(cid => {
-        const compact = compactCharPacket(st.characters[cid]);
-        publishPacket(t.mqttCharPrefix + cid, { type: 'char', char: compact }, { retain: true, sendNtfy: false });
+        publishPacket(t.mqttCharPrefix + cid, { type: 'char', char: compactCharPacket(st.characters[cid]) }, { retain: true, sendNtfy: false });
       });
       publishPacket(t.mqttLocksTopic, { type: 'locks', narrativeLocks: st.narrativeLocks }, { retain: true, sendNtfy: false });
-      if (st.visualSkinState) {
-        publishPacket(t.mqttSkinTopic, { type: 'skin', visualSkinState: st.visualSkinState }, { retain: true, sendNtfy: false });
-      }
       publishPacket(t.mqttPingTopic, { type: 'ping' }, { retain: false, sendNtfy: false });
     } else {
       initMqtt();
     }
 
-    // Якщо ntfy SSE потік закрився — перезапускаємо
+    // При ручній синхронізації: Майстер пушить скін у хмару, Гравець запитує скін
+    if (window.isCurrentUserGM?.()) {
+      syncSkin(true);
+    } else {
+      requestSkinFromRoom();
+    }
+
     if (!ntfyEventSource || ntfyEventSource.readyState === EventSource.CLOSED) {
       initNtfyStream();
     }
@@ -847,7 +861,7 @@
     if (!raw || !raw.trim()) return;
     try {
       const parsed = JSON.parse(raw.trim());
-      applyIncomingPacket(parsed, true);
+      applyIncomingPacket(parsed, true, false);
       forceSyncNow();
       alert('Дані успішно імпортовано та синхронізовано!');
     } catch (_) {
@@ -855,7 +869,6 @@
     }
   }
 
-  // Авто-відновлення зв'язку після сну телефона або повернення на вкладку
   document.addEventListener('visibilitychange', () => {
     if (!isStarted || document.visibilityState !== 'visible') return;
     const now = Date.now();
@@ -865,6 +878,7 @@
     if (!mqttClient || !mqttClient.connected) initMqtt();
     if (!ntfyEventSource || ntfyEventSource.readyState === EventSource.CLOSED) initNtfyStream();
     fetchNtfyHistory();
+    if (!window.isCurrentUserGM?.()) requestSkinFromRoom();
   });
 
   window.addEventListener('online', () => {
@@ -872,9 +886,9 @@
     initMqtt();
     initNtfyStream();
     fetchNtfyHistory();
+    if (!window.isCurrentUserGM?.()) requestSkinFromRoom();
   });
 
-  // Синхронізація між сусідніми вкладками одного браузера
   window.addEventListener('storage', (e) => {
     if (e.key === STORAGE_KEY) {
       if (typeof window.loadDatabase === 'function') window.loadDatabase();
@@ -883,7 +897,6 @@
     }
   });
 
-  // Публічне API модуля
   window.NetworkCore = {
     getClientId: () => CLIENT_ID,
     getCleanRoomKey,
@@ -897,6 +910,7 @@
     syncRoll,
     syncLocks,
     syncSkin,
+    requestSkinFromRoom,
     syncAudio,
     publishCustom,
     publishIrminsulEvent,
@@ -908,7 +922,6 @@
     importRoomBackupCode
   };
 
-  // Глобальні аліаси для зворотньої сумісності
   window.forceCloudSyncNow = forceSyncNow;
   window.saveCloudSettings = saveCloudSettings;
   window.copyRoomBackupCode = copyRoomBackupCode;
@@ -918,7 +931,7 @@
   window.syncMetaToCloud = function () {
     syncLocks();
     syncAudio();
-    if (getState()?.visualSkinState) syncSkin();
+    syncSkin(true);
   };
   window.pushSkinStateToFirebaseRest = pushSkinStateToFirebaseRest;
   window.pullSkinStateFromFirebaseRest = pullSkinStateFromFirebaseRest;
