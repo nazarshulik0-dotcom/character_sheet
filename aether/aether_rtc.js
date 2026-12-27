@@ -95,7 +95,8 @@
         inGame: false,
         hasVideo: false,
         hasAudio: false,
-        mediaRev: 0
+        mediaRev: 0,
+        raphaelVisible: false
       };
 
       this.tuning = {
@@ -552,6 +553,14 @@
         return;
       }
 
+      if (msg.type === 'RAPHAEL_MODE' && msg.from !== this.deviceId) {
+        window.applyRaphaelVisibilityUI?.(
+          !!msg.enabled,
+          `Синхр. від GM: Рафаїл ${msg.enabled ? 'УВІМК' : 'ВИМК'}`
+        );
+        return;
+      }
+
       if (msg.type === 'PRESENCE' && msg.state && msg.state.deviceId !== this.deviceId) {
         const remote = msg.state;
         const remoteId = remote.deviceId;
@@ -559,6 +568,10 @@
 
         remote._lastSeen = Date.now();
         this.remoteDevices.set(remoteId, remote);
+
+        if (remote.role === 'gm' && typeof remote.raphaelVisible === 'boolean') {
+          window.applyRaphaelVisibilityUI?.(remote.raphaelVisible);
+        }
 
         if (this.localState.role !== 'gm' && remote.seat === this.localState.seat && remoteId < this.deviceId) {
           this.resolveSeatConflict();
