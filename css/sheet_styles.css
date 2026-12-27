@@ -155,3 +155,18 @@ body.gm-mode .gm-only {
     animation: none !important;
   }
 }
+.header-collapsible-body {
+  transition: max-height 0.25s ease, opacity 0.2s ease;
+  max-height: 600px;
+  opacity: 1;
+  overflow: hidden;
+}
+
+header.is-collapsed .header-collapsible-body {
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  border-top-width: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
