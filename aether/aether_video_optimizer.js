@@ -137,7 +137,6 @@
         </div>
       `;
 
-      // Клік по голограмі працює ТІЛЬКИ для Майстра (GM) і просто зупиняє мовлення у разі потреби
       wrap.addEventListener('click', (e) => {
         e.stopPropagation();
         if (this.engine?.localState?.role !== 'gm') return;
@@ -151,7 +150,7 @@
       innerRing.appendChild(wrap);
       this.holoWrap = wrap;
       this.holoCanvas = wrap.querySelector('#rafael-center-canvas');
-      this.holoCtx = this.holoCanvas.getContext('2d');
+      this.holoCtx = this.holoCanvas.getContext('2d', { willReadFrequently: true });
     }
 
     renderCenterHologramFrame(now) {
