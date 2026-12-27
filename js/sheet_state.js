@@ -1,11 +1,6 @@
 /**
- * ВІТРУВІЙ • ЕНТРОПІЯ v3.4
+ * ВІТРУВІЙ • ЕНТРОПІЯ v3.4.1
  * Модуль 4: Стан персонажа, сховище та обробники дій (sheet_state.js)
- * Функції:
- *  - Конфігурація системи, глобальний window.state, нормалізація персонажів та треків
- *  - Захищене збереження localStorage (з автоочищенням логів при QuotaExceededError)
- *  - Точкові оновлення ХП, травм, статів і навичок без повного перерендеру сторінки
- *  - Вхід/вихід, перемикання вкладок, сюжетні замки та аудіо-менеджер
  */
 
 (function () {
@@ -54,9 +49,6 @@
   let ytPlayerReady = false;
   let pendingYtVideoId = null;
 
-  /********************************************************************
-   * 1. ГЛОБАЛЬНИЙ СТАН ДОДАТКУ
-   ********************************************************************/
   window.state = {
     roomCode: DEFAULT_ROOM_CODE,
     firebaseDbUrl: '',
@@ -128,13 +120,11 @@
       irminsulTall: false,
       selectedPlaylistFilter: 'ALL',
       bioDecorEnabled: true,
-      gmLockPanelOpen: false
+      gmLockPanelOpen: false,
+      headerCollapsed: false
     }
   };
 
-  /********************************************************************
-   * 2. БАЗОВІ ХЕЛПЕРИ ТА НОРМАЛІЗАЦІЯ ПЕРСОНАЖА
-   ********************************************************************/
   function esc(val) {
     if (val === null || val === undefined) return '';
     return String(val)
@@ -344,9 +334,6 @@
     return false;
   }
 
-  /********************************************************************
-   * 3. ЛОКАЛЬНЕ СХОВИЩЕ (ІЗ ЗАХИСТОМ ВІД ПЕРЕПОВНЕННЯ НА ТЕЛЕФОНАХ)
-   ********************************************************************/
   function loadDatabase() {
     try {
       const rawIrm = localStorage.getItem(IRMINSUL_STORAGE_KEY);
@@ -374,6 +361,9 @@
           }
           if (typeof parsed.bioDecorEnabled === 'boolean' && k === STORAGE_KEY) {
             window.state.ui.bioDecorEnabled = parsed.bioDecorEnabled;
+          }
+          if (typeof parsed.headerCollapsed === 'boolean' && k === STORAGE_KEY) {
+            window.state.ui.headerCollapsed = parsed.headerCollapsed;
           }
           if (parsed.visualSkinState && typeof parsed.visualSkinState === 'object' && k === STORAGE_KEY) {
             window.state.visualSkinState = parsed.visualSkinState;
@@ -415,6 +405,7 @@
       roomCode: window.state.roomCode,
       firebaseDbUrl: window.state.firebaseDbUrl,
       bioDecorEnabled: window.state.ui.bioDecorEnabled,
+      headerCollapsed: window.state.ui.headerCollapsed,
       visualSkinState: window.state.visualSkinState,
       narrativeLocks: window.state.narrativeLocks,
       characters: window.state.characters,
@@ -428,7 +419,6 @@
     try {
       localStorage.setItem(STORAGE_KEY, buildPayload(60));
     } catch (_) {
-      // Якщо на телефоні переповнився localStorage — підрізаємо логи і пробуємо ще раз
       try {
         localStorage.setItem(STORAGE_KEY, buildPayload(10));
       } catch (err2) {
@@ -449,13 +439,20 @@
     }
   }
 
-  /********************************************************************
-   * 4. ВХІД, ВИХІД, НАВІГАЦІЯ ТА СЮЖЕТНІ ЗАМКИ
-   ********************************************************************/
   window.toggleBioDecor = function () {
     window.state.ui.bioDecorEnabled = !window.state.ui.bioDecorEnabled;
     if (typeof window.renderBioluminescentOverlay === 'function') {
       window.renderBioluminescentOverlay();
+    }
+    saveLocalBackup();
+    safeRender();
+  };
+
+  window.toggleHeaderCollapse = function () {
+    window.state.ui.headerCollapsed = !window.state.ui.headerCollapsed;
+    const hdr = document.querySelector('#app header');
+    if (hdr) {
+      hdr.classList.toggle('is-collapsed', !!window.state.ui.headerCollapsed);
     }
     saveLocalBackup();
     safeRender();
@@ -647,9 +644,6 @@
     safeRender();
   };
 
-  /********************************************************************
-   * 5. ДІЇ З ЛИСТОМ ПЕРСОНАЖА (ТОЧКОВІ ПАТЧІ DOM — БЕЗ ФРИЗІВ)
-   ********************************************************************/
   window.changeStat = function (statId, delta) {
     const char = getActiveCharacter();
     if (!char) return;
@@ -852,9 +846,6 @@
     safeRender();
   };
 
-  /********************************************************************
-   * 6. НАВИЧКИ, ЖУРНАЛ ТА КАРТА
-   ********************************************************************/
   window.toggleSkillForm = function () {
     window.state.diceRoller.justRolled = false;
     window.state.ui.skillFormOpen = !window.state.ui.skillFormOpen;
@@ -1005,9 +996,6 @@
     setTimeout(() => window.broadcastCharacterToAether?.(window.getCurrentSheetCharacter(), window.isCurrentUserGM?.()), 700);
   };
 
-  /********************************************************************
-   * 7. БАЗОВИЙ АУДІО-ДВИЖОК (ПЛЕЙЛИСТИ, YOUTUBE, СИНТЕЗ)
-   ********************************************************************/
   function stopWebAudioAmbient() {
     webAudioNodes.forEach(n => {
       try { n.stop && n.stop(); } catch (_) {}
@@ -1308,7 +1296,6 @@
     }
   };
 
-  // Експорт базових функцій у глобальний простір для решти модулів
   window.esc = esc;
   window.extractYoutubeId = extractYoutubeId;
   window.calculateCharacterHpNumbers = calculateCharacterHpNumbers;
