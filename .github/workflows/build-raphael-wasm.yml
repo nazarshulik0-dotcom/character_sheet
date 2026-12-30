@@ -59,7 +59,4 @@ jobs:
             git push
             echo "🚀 Скомпилированный raphael_wasm/pkg успешно обновлён!"
           fi
-- name: Build Aether Net WASM
-  run: |
-    cd aether_net_wasm
-    wasm-pack build --target web --release --out-dir pkg
+
