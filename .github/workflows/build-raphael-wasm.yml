@@ -1,4 +1,4 @@
-name: Build Raphael Rust WASM
+name: Build Rust WASM
 
 on:
   push:
@@ -8,6 +8,8 @@ on:
     paths:
       - 'raphael_wasm/Cargo.toml'
       - 'raphael_wasm/src/**'
+      - 'aether_net_wasm/Cargo.toml'
+      - 'aether_net_wasm/src/**'
       - '.github/workflows/build-raphael-wasm.yml'
   workflow_dispatch:
 
@@ -16,7 +18,7 @@ permissions:
 
 jobs:
   build-wasm:
-    name: Compile raphael_wasm to WebAssembly
+    name: Compile Rust crates to WebAssembly
     runs-on: ubuntu-latest
 
     steps:
@@ -33,30 +35,35 @@ jobs:
       - name: 3. Кэширование зависимостей Cargo
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "raphael_wasm -> target"
+          workspaces: |
+            raphael_wasm -> target
+            aether_net_wasm -> target
 
       - name: 4. Установка wasm-pack
         run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
 
-      - name: 5. Компиляция Rust в WebAssembly (Release Mode)
+      - name: 5. Компиляция raphael_wasm в WebAssembly
         run: |
           wasm-pack build raphael_wasm --target web --out-dir pkg --release
-          rm -f raphael_wasm/pkg/.gitignore
-          rm -f raphael_wasm/pkg/package.json
+          rm -f raphael_wasm/pkg/.gitignore raphael_wasm/pkg/package.json
 
-      - name: 6. Авто-коммит готовых файлов .wasm и .js в репозиторий
+      - name: 6. Компиляция aether_net_wasm в WebAssembly
+        run: |
+          wasm-pack build aether_net_wasm --target web --out-dir pkg --release
+          rm -f aether_net_wasm/pkg/.gitignore aether_net_wasm/pkg/package.json
+
+      - name: 7. Авто-коммит готовых файлов .wasm и .js в репозиторий
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
-          git add -f raphael_wasm/pkg/*
+          git add -f raphael_wasm/pkg/* aether_net_wasm/pkg/*
 
           if git diff --staged --quiet; then
-            echo "🟢 Бинарник WASM уже актуален, новый коммит не нужен."
+            echo "🟢 Бинарники WASM уже актуальны, новый коммит не нужен."
           else
-            git commit -m "⚙️ Auto-build raphael_wasm pkg"
-            git pull --rebase origin main
+            git commit -m "⚙️ Auto-build Rust WASM packages"
+            git pull --rebase --autostash origin "${{ github.ref_name }}"
             git push
-            echo "🚀 Скомпилированный raphael_wasm/pkg успешно обновлён!"
+            echo "🚀 Скомпилированные pkg успешно обновлены!"
           fi
-
