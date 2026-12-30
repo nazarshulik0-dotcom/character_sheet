@@ -553,6 +553,11 @@
         return;
       }
 
+      if (msg.type === 'RAPHAEL_REPLY' && msg.from !== this.deviceId) {
+        this.cb.onRaphaelSyncReply?.(msg);
+        return;
+      }
+
       if (msg.type === 'RAPHAEL_MODE' && msg.from !== this.deviceId) {
         window.applyRaphaelVisibilityUI?.(
           !!msg.enabled,
