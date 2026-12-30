@@ -15,11 +15,10 @@
   <script src="aether/aether_video.js?v=8.5"></script>
   <script src="aether/aether_rtc.js?v=8.5"></script>
 
-  <!-- 4. Слоти автоматичного підключення оптимізаторів Етеру, Rust WASM-моста та модуля скінів -->
+  <!-- 4. Слоти автоматичного підключення оптимізаторів Етеру та модуля скінів -->
   <script src="aether/aether_audio_optimizer.js?v=1.0" onerror="console.info('[Aether] Слот aether/aether_audio_optimizer.js готовий.')"></script>
   <script src="aether/aether_video_optimizer.js?v=1.0" onerror="console.info('[Aether] Слот aether/aether_video_optimizer.js готовий.')"></script>
   <script src="aether/aether_network_optimizer.js?v=1.0" onerror="console.info('[Aether] Слот aether/aether_network_optimizer.js готовий.')"></script>
-  <script src="aether/aether_wasm_network_bridge.js?v=1.0" onerror="console.info('[Aether] Слот aether/aether_wasm_network_bridge.js готовий.')"></script>
   <script src="aether_skins.js?v=1.0" onerror="console.info('[Aether] Слот aether_skins.js готовий.')"></script>
 
   <style>
@@ -62,7 +61,6 @@
     body:not(.is-gm-role) #btn-toggle-raphael-mode,
     body:not(.is-gm-role) #raphael-gm-voice-row,
     body:not(.is-gm-role) #raphael-gm-secret-box,
-    body:not(.is-gm-role) #gm-clock-popover,
     body:not(.is-gm-role) .gm-only-control { display: none !important; }
 
     body.is-gm-role #session-clock { cursor: pointer !important; padding: 3px 8px; border-radius: 6px; transition: color 0.15s ease, background 0.15s ease; }
@@ -141,24 +139,6 @@
     .gm-secret-row input { flex: 1; min-width: 0; background: rgba(13, 15, 18, 0.92); border: 1px solid rgba(34, 211, 238, 0.3); border-radius: 6px; padding: 4px 7px; color: var(--text-main); font-size: 10.5px; outline: none; }
     .gm-secret-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 9.5px; color: #67e8f9; opacity: 0.92; }
     .gm-secret-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    #gm-clock-popover {
-      display: none;
-      position: fixed;
-      right: 18px;
-      top: 56px;
-      width: 280px;
-      z-index: 90;
-      background: rgba(15, 18, 22, 0.97);
-      border: 1px solid rgba(34, 211, 238, 0.45);
-      border-radius: 10px;
-      padding: 12px;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75);
-      font-size: 11.5px;
-      color: var(--text-main);
-      flex-direction: column;
-      gap: 8px;
-    }
 
     .table-stage { display: flex; align-items: center; justify-content: center; min-height: 0; width: 100%; height: 100%; }
     .table-assembly { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
@@ -252,27 +232,6 @@
       <button class="small-btn" id="btn-top-role">Роль: Гравець</button>
     </div>
   </header>
-
-  <div id="gm-clock-popover" class="gm-only-control">
-    <div style="display:flex; justify-content:space-between; align-items:center; font-weight:600; color:#67e8f9;">
-      <span>⏱️ Пульт годинника (GM)</span>
-      <button type="button" id="btn-gm-clock-close" class="small-btn" style="padding:2px 7px;">✕</button>
-    </div>
-    <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer;">
-      <span>Режим Relay Only (тест звуку)</span>
-      <input type="checkbox" id="chk-gm-force-relay" />
-    </label>
-    <label style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-      <span>Буфер відео (КБ)</span>
-      <input type="number" id="num-gm-buf-kb" min="16" max="256" step="8" value="64" style="width:74px; background:var(--bg-panel-inner); border:1px solid var(--border-subtle); color:var(--text-main); border-radius:5px; padding:3px 6px; font-size:11px;" />
-    </label>
-    <div style="display:flex; gap:6px;">
-      <button type="button" id="btn-gm-reconnect-rtc" class="small-btn" style="flex:1;">↻ Реконект</button>
-      <button type="button" id="btn-gm-unlock-audio" class="small-btn" style="flex:1;">🔊 Звук</button>
-    </div>
-    <button type="button" id="btn-gm-copy-telemetry" class="small-btn">📋 Копіювати телеметрію</button>
-    <pre id="gm-clock-telemetry" style="background:rgba(0,0,0,0.55); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px; font-size:10px; color:#a7f3d0; max-height:120px; overflow:auto; user-select:text;"></pre>
-  </div>
 
   <main class="room-layout">
     <svg class="bg-ambient-vines" viewBox="0 0 1200 800" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none">
@@ -539,13 +498,7 @@
       document.getElementById('btn-unlock-audio').addEventListener('click', () => engine.unlockAllAudio());
       document.getElementById('btn-eco-mode').addEventListener('click', (e) => { const isEco = document.body.classList.toggle('eco-mode'); e.currentTarget.classList.toggle('active', isEco); engine.setEcoMode(isEco); addDiagLine(isEco ? 'ECO увімкнено.' : 'ECO вимкнено.'); });
       document.getElementById('local-char-name').addEventListener('input', (e) => engine.setName(e.target.value));
-      document.getElementById('btn-top-role').addEventListener('click', () => {
-        const ok = engine.setRole(engine.localState.role === 'gm' ? 'player' : 'gm');
-        if (!ok || engine.localState.role !== 'gm') {
-          const pop = document.getElementById('gm-clock-popover');
-          if (pop) pop.style.display = 'none';
-        }
-      });
+      document.getElementById('btn-top-role').addEventListener('click', () => engine.setRole(engine.localState.role === 'gm' ? 'player' : 'gm'));
       document.getElementById('btn-seats-dec').addEventListener('click', () => setSeatsCount(playerSeatCount - 1, true));
       document.getElementById('btn-seats-inc').addEventListener('click', () => setSeatsCount(playerSeatCount + 1, true));
       document.getElementById('btn-table-minus').addEventListener('click', () => setSeatsCount(playerSeatCount - 1, true));
@@ -560,68 +513,6 @@
       document.getElementById('btn-mic-toggle').addEventListener('click', async () => { engine.unlockAllAudio(); if (!engine.localStream) await engine.startLocalMedia(document.getElementById('select-mic').value, document.getElementById('select-cam').value); else engine.toggleMic(); updateMediaButtons(); });
       document.getElementById('btn-cam-toggle').addEventListener('click', async () => { engine.unlockAllAudio(); if (!engine.localStream) await engine.startLocalMedia(document.getElementById('select-mic').value, document.getElementById('select-cam').value); else engine.toggleCam(); updateMediaButtons(); });
       document.getElementById('btn-copy-room-link').addEventListener('click', () => { const url = new URL(window.location.href); url.searchParams.set('room', engine.roomId); navigator.clipboard?.writeText(url.toString()); addDiagLine('Лінк скопійовано.'); });
-
-      // Приховане GM-меню по кліку на годинник
-      const clockEl = document.getElementById('session-clock');
-      const gmPopover = document.getElementById('gm-clock-popover');
-      const gmRelayChk = document.getElementById('chk-gm-force-relay');
-      const gmBufKbInput = document.getElementById('num-gm-buf-kb');
-      const gmTelemPre = document.getElementById('gm-clock-telemetry');
-
-      function refreshGmTelemetry() {
-        if (!gmTelemPre || !engine) return;
-        const netOpt = window.AetherOptimizers?.network;
-        gmTelemPre.textContent = JSON.stringify({
-          telemetry: engine.getNetworkTelemetry?.(),
-          tuning: engine.tuning,
-          wasmReady: !!netOpt?.wasmReady,
-          backoffMs: netOpt?.getNextBackoffMs?.() ?? null
-        }, null, 2);
-      }
-
-      clockEl?.addEventListener('click', () => {
-        if (engine.localState?.role !== 'gm' || !gmPopover) return;
-        const willOpen = gmPopover.style.display !== 'flex';
-        gmPopover.style.display = willOpen ? 'flex' : 'none';
-        if (willOpen) {
-          gmRelayChk.checked = !!engine.tuning.forceRelayOnly;
-          gmBufKbInput.value = String(Math.round((engine.tuning.maxVideoSocketBufferBytes || 65536) / 1024));
-          refreshGmTelemetry();
-        }
-      });
-
-      document.getElementById('btn-gm-clock-close')?.addEventListener('click', () => {
-        if (gmPopover) gmPopover.style.display = 'none';
-      });
-
-      gmRelayChk?.addEventListener('change', (e) => {
-        engine.tuning.forceRelayOnly = !!e.target.checked;
-        addDiagLine(`GM Clock: forceRelayOnly=${engine.tuning.forceRelayOnly}`);
-        refreshGmTelemetry();
-      });
-
-      gmBufKbInput?.addEventListener('change', (e) => {
-        const kb = Math.max(16, Math.min(256, Number(e.target.value) || 64));
-        engine.tuning.maxVideoSocketBufferBytes = kb * 1024;
-        addDiagLine(`GM Clock: videoBuffer=${kb}KB`);
-        refreshGmTelemetry();
-      });
-
-      document.getElementById('btn-gm-reconnect-rtc')?.addEventListener('click', () => {
-        engine.connectRoom(engine.roomId);
-        refreshGmTelemetry();
-      });
-
-      document.getElementById('btn-gm-unlock-audio')?.addEventListener('click', () => {
-        engine.unlockAllAudio();
-        refreshGmTelemetry();
-      });
-
-      document.getElementById('btn-gm-copy-telemetry')?.addEventListener('click', () => {
-        refreshGmTelemetry();
-        navigator.clipboard?.writeText(gmTelemPre?.textContent || '');
-        addDiagLine('Телеметрію скопійовано.');
-      });
 
       const startTs = Date.now();
       setInterval(() => { const sec = Math.floor((Date.now() - startTs) / 1000); document.getElementById('session-clock').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }, 1000);
@@ -704,6 +595,7 @@
         .replace(/\s+/g, ' ')
         .trim();
 
+      // Анти-луп: обрізаємо зациклення однакових слів/фрагментів
       const words = text.split(' ');
       const cleaned = [];
       let streak = 0;
@@ -720,6 +612,7 @@
       }
       text = cleaned.join(' ').trim();
 
+      // Якщо модель зірвалась у зовсім битий текст
       if (!text || text.length > 420) {
         return 'Я — Рафаїль, інтелект-провідник Вавилонії. Зв’язок стабілізовано, очікую вказівку.';
       }
@@ -953,4 +846,3 @@
   </script>
 </body>
 </html>
-```[cite: 21]
