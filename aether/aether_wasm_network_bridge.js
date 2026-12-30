@@ -14,10 +14,16 @@
       this.timerId = null;
       this.fallbackRtt = [];
       this.fallbackDrops = 0;
+      this._initStarted = false;
     }
 
     async initWasm() {
+      if (this._initStarted) return this.wasmReady;
+      this._initStarted = true;
+
+      const base = new URL('.', window.location.href).href;
       const candidates = [
+        new URL('aether_net_wasm/pkg/aether_net_wasm.js', base).href,
         '../aether_net_wasm/pkg/aether_net_wasm.js',
         './aether_net_wasm/pkg/aether_net_wasm.js'
       ];
