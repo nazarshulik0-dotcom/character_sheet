@@ -1,6 +1,6 @@
 /**
  * Адаптер стабілізатора мережі «Етер» на Rust WASM.
- * Якщо ./aether_net_wasm/pkg/aether_net_wasm.js ще не зібраний — тихо працює в JS-фолбеку.
+ * Працює в парі з aether_network_optimizer.js, НЕ перезаписуючи його.
  */
 (function (window) {
   'use strict';
@@ -126,5 +126,33 @@
 
   const bridge = new AetherWasmNetworkBridge();
   window.AetherWasmNetworkBridge = bridge;
-  window.AetherOptimizers?.register?.('network', bridge);
+
+  // Зберігаємо рідний NetworkOptimizer (пульт у годиннику + мікшер) і додаємо WASM-міст у ланцюжок
+  const prevNetworkOptimizer = window.AetherOptimizers?.network || null;
+
+  const chainedNetworkOptimizer = {
+    prev: prevNetworkOptimizer,
+    wasmBridge: bridge,
+    attach(rtcEngine) {
+      if (prevNetworkOptimizer && typeof prevNetworkOptimizer.attach === 'function') {
+        try {
+          prevNetworkOptimizer.attach(rtcEngine);
+        } catch (e) {
+          console.warn('[NetworkOptimizer] Помилка attach:', e);
+        }
+      }
+      bridge.attach(rtcEngine);
+    },
+    tick() {
+      if (prevNetworkOptimizer && typeof prevNetworkOptimizer.tick === 'function') {
+        try { prevNetworkOptimizer.tick(); } catch (_) {}
+      }
+      bridge.tick();
+    },
+    getNextBackoffMs() {
+      return bridge.getNextBackoffMs();
+    }
+  };
+
+  window.AetherOptimizers?.register?.('network', chainedNetworkOptimizer);
 })(window);
