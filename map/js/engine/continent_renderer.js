@@ -77,16 +77,23 @@ export class ContinentRenderer {
       0.075 * Math.cos(theta * 3.0 - 0.9) +
       0.045 * Math.sin(theta * 5.0 + 1.8) -
       0.08 * Math.exp(-Math.pow((theta - 0.78) * 1.7, 2)) + // Глибока затока на південному сході
-      0.07 * Math.exp(-Math.pow((theta + 1.55) * 1.6, 2)); // Північний мис Карантинних Садів
+      0.07 * Math.exp(-Math.pow((theta + 1.55) * 1.6, 2)) + // Північний мис Карантинних Садів
+      0.21 * Math.exp(-Math.pow((theta + 0.785) * 1.45, 2)); // Повноцінний північно-східний мис Сектора II (Іржаві Пустки)
 
     const coastNoise = (this.noise.fbm(wX * 3.1 + 7.2, wY * 3.1 - 4.4, 5) - 0.5) * 0.34;
     const fineArchipelago = (this.noise.ridgedFbm(wx * 7.2 + 2.0, wy * 7.2 + 8.1, 3) - 0.55) * 0.14;
     const shelfRadius = 0.72 + asym + coastNoise;
 
     let land = 1.0 - smoothstep(shelfRadius - 0.13, shelfRadius + 0.06, rBase);
-    // Острови-уламки біля краю
-    if (rBase > shelfRadius - 0.04 && rBase < shelfRadius + 0.17) {
-      land = Math.max(land, smoothstep(0.02, 0.13, fineArchipelago) * (1 - smoothstep(shelfRadius, shelfRadius + 0.17, rBase)) * 0.68);
+    // Острови-уламки біля краю (додаткові шлакові острівці біля Сектора II)
+    const isSector2Zone = theta > -1.18 && theta < -0.35;
+    if (rBase > shelfRadius - 0.04 && rBase < shelfRadius + (isSector2Zone ? 0.21 : 0.17)) {
+      land = Math.max(
+        land,
+        smoothstep(isSector2Zone ? 0.0 : 0.02, 0.13, fineArchipelago) *
+          (1 - smoothstep(shelfRadius, shelfRadius + (isSector2Zone ? 0.21 : 0.17), rBase)) *
+          (isSector2Zone ? 0.78 : 0.68)
+      );
     }
 
     // Рельєф, хребти, природні кордони секторів
@@ -111,11 +118,24 @@ export class ContinentRenderer {
       }
     }
 
+    // Головна річка Сектора I («Смарагдовий Потік» — узгоджена з картою регіону Рівня 2)
+    let isRiver = false;
+    if (wy <= -0.19 && wy >= -0.78 && land > 0.2) {
+      const s1RiverX = 0.038 + 0.032 * Math.sin((wy + 0.19) * 9.0) + 0.014 * Math.sin(wy * 22.0);
+      const riverHalfW = wy < -0.62 ? 0.014 : 0.0085;
+      if (Math.abs(wx - s1RiverX) < riverHalfW) {
+        isRiver = true;
+        elev = Math.min(elev, 0.105);
+      }
+    }
+
     // Природна річкова мережа / каньйони вглиб континенту
-    const riverField = Math.abs(this.warpNoise.fbm(wx * 3.4 - 5.1, wy * 3.4 + 2.4, 4) - 0.5);
-    const isRiver = sb.sectorId !== 0 && land > 0.3 && elev < 0.72 && riverField < 0.011 && Math.hypot(wx, wy) > 0.22;
-    if (isRiver) {
-      elev = Math.min(elev, 0.09);
+    if (!isRiver) {
+      const riverField = Math.abs(this.warpNoise.fbm(wx * 3.4 - 5.1, wy * 3.4 + 2.4, 4) - 0.5);
+      isRiver = sb.sectorId !== 0 && land > 0.3 && elev < 0.72 && riverField < 0.011 && Math.hypot(wx, wy) > 0.22;
+      if (isRiver) {
+        elev = Math.min(elev, 0.09);
+      }
     }
 
     return { elev: clamp(elev, 0, 1.25), sectorId: sb.sectorId, borderDist: sb.borderDist, isRiver };

@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
 
   <script src="https://unpkg.com/mqtt@5.3.4/dist/mqtt.min.js" defer></script>
-  <link rel="stylesheet" href="./css/map.css?v=2.0.1" />
+  <link rel="stylesheet" href="./css/map.css?v=2.1.0" />
 </head>
 <body>
   <!-- Boot Loader -->
@@ -88,6 +88,12 @@
     </div>
     <div id="inspectorBody" class="inspector-body"></div>
   </aside>
+
+  <!-- Region Category Legend / Filter Bar (Tier 2) -->
+  <div id="regionLegend" class="region-legend hud-layer" hidden aria-label="Фільтр об'єктів карти"></div>
+
+  <!-- Multi-Floor Vertical Switcher (Tier 3 Tabletop) -->
+  <aside id="floorSwitcher" class="floor-switcher hud-layer" hidden aria-label="Поверхи та яруси споруди"></aside>
 
   <!-- Scale Indicator (Tier 2 & Tier 3) -->
   <div id="scaleIndicator" class="scale-indicator hud-layer" hidden>

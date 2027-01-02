@@ -6,7 +6,7 @@
 
 import { SECTORS, MARKER_CATEGORIES } from '../data/world_lore.js';
 import { SECTOR1_SUBZONES, SECTOR1_STRUCTURES } from '../data/sector1_gardens.js';
-import { VITRUVIA_STATS, computeVitruviaPool, getCrystalFaceSvg } from '../engine/tabletop_engine.js';
+import { VITRUVIA_STATS, getActiveFloor, computeVitruviaPool, getCrystalFaceSvg } from '../engine/tabletop_engine.js';
 
 export function esc(val) {
   if (val === null || val === undefined) return '';
@@ -41,6 +41,8 @@ export class HudController {
       inspectorKind: document.getElementById('inspectorKind'),
       inspectorTitle: document.getElementById('inspectorTitle'),
       inspectorBody: document.getElementById('inspectorBody'),
+      regionLegend: document.getElementById('regionLegend'),
+      floorSwitcher: document.getElementById('floorSwitcher'),
       bottomDock: document.getElementById('bottomDock'),
       routeBanner: document.getElementById('routeBanner'),
       routeBannerText: document.getElementById('routeBannerText'),
@@ -104,10 +106,83 @@ export class HudController {
     }
 
     this.renderBottomDock();
+    this.renderRegionLegend();
+    this.renderFloorSwitcher();
     if (isGM && st.gmDockOpen) this.renderGmDock();
     this.renderInspector();
     this.renderRouteBanner();
     this.renderDiceDrawer();
+  }
+
+  renderRegionLegend() {
+    const el = this.el.regionLegend;
+    if (!el) return;
+    const st = this.app.state;
+    if (st.tier !== 'region') {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    const cur = st.regionFilter || 'all';
+    const items = [
+      { id: 'all', label: 'Всі', dot: '#ebe6da' },
+      { id: 'biodome', label: 'Куполи (8)', dot: '#34d399' },
+      { id: 'ruin', label: 'Руїни (6)', dot: '#e5c074' },
+      { id: 'story', label: 'Сюжет', dot: '#7dd3fc' },
+    ];
+    el.innerHTML = items
+      .map(
+        (it) => `<button type="button" class="legend-chip ${cur === it.id ? 'is-active' : ''}" data-rfilter="${it.id}">
+          <span class="legend-dot" style="background:${it.dot}"></span>${it.label}
+        </button>`
+      )
+      .join('');
+    el.querySelectorAll('[data-rfilter]').forEach((b) => {
+      b.addEventListener('click', () => this.app.setRegionFilter(b.dataset.rfilter));
+    });
+  }
+
+  renderFloorSwitcher() {
+    const el = this.el.floorSwitcher;
+    if (!el) return;
+    const st = this.app.state;
+    const bp = st.tabletop.blueprint;
+    if (st.tier !== 'tabletop' || !bp?.floors?.length) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    const activeFl = getActiveFloor(bp, st.tabletop.activeFloorId);
+    const activeId = activeFl?.id;
+    const tokens = st.tabletop.tokens || [];
+    const tokensElsewhere = tokens.some((t) => t.kind === 'player' && t.floorId && t.floorId !== activeId);
+
+    el.innerHTML = `
+      <div class="floor-switcher-title">Яруси (${bp.floors.length})</div>
+      ${bp.floors
+        .map((fl) => {
+          const count = tokens.filter((t) => (t.floorId || bp.defaultFloorId) === fl.id).length;
+          return `<button type="button" class="floor-btn ${fl.id === activeId ? 'is-active' : ''}" data-floor-id="${fl.id}">
+            <div class="floor-btn-top">
+              <span>${esc(fl.levelLabel)}</span>
+              <span class="floor-elev">${esc(fl.elevationM)}</span>
+            </div>
+            <div class="floor-btn-name">${esc(fl.name)}${count ? ` <span class="floor-tk-badge">${count}</span>` : ''}</div>
+          </button>`;
+        })
+        .join('')}
+      ${
+        tokensElsewhere
+          ? `<button type="button" class="floor-move-btn" id="btnMoveMyTokenFloor">⇅ ${st.role === 'gm' ? 'Перенести загін сюди' : 'Перенести фішку сюди'}</button>`
+          : ''
+      }
+    `;
+    el.querySelectorAll('[data-floor-id]').forEach((b) => {
+      b.addEventListener('click', () => this.app.setTabletopFloor(b.dataset.floorId, st.role === 'gm'));
+    });
+    el.querySelector('#btnMoveMyTokenFloor')?.addEventListener('click', () => {
+      this.app.moveTokensToFloor(activeId, st.role === 'gm' ? 'all' : 'mine');
+    });
   }
 
   updateScaleBar(viewW, viewH) {
@@ -402,7 +477,7 @@ export class HudController {
           <select id="ttPresetSelect" class="field-select">${structOptions}</select>
         </div>
         <div class="mini-stat-row"><span>Архетип:</span><strong>${esc(bp?.archetype || '—')}</strong></div>
-        <div class="mini-stat-row"><span>Розмір:</span><strong>${bp?.widthM || 40}×${bp?.heightM || 32} м</strong></div>
+        <div class="mini-stat-row"><span>Розмір:</span><strong>${bp?.widthM || 40}×${bp?.heightM || 32} м · ${bp?.floors?.length || 1} ярус.</strong></div>
         <div class="section-label">Сітка</div>
         <div class="btn-row-3">
           <button type="button" class="panel-btn ${st.tabletop.gridType === 'square' ? 'is-active' : ''}" data-tt-grid="square">Квадрати</button>
@@ -431,8 +506,10 @@ export class HudController {
       });
       body.querySelector('#ttSummonParty').addEventListener('click', () => this.app.summonPlayersToTabletop());
     } else if (st.tier === 'tabletop' && st.gmTab === 'rooms') {
-      const rooms = st.tabletop.blueprint?.rooms || [];
+      const fl = getActiveFloor(st.tabletop.blueprint, st.tabletop.activeFloorId);
+      const rooms = fl?.rooms || [];
       body.innerHTML = `
+        <div class="mini-stat-row"><span>Поточний ярус:</span><strong>${esc(fl?.levelLabel || '—')} (${esc(fl?.elevationM || '0 м')})</strong></div>
         <div class="btn-row">
           <button type="button" class="panel-btn is-jade" id="ttOpenAllRooms">Відкрити все</button>
           <button type="button" class="panel-btn" id="ttLockAllRooms">Сховати в туман</button>
@@ -456,6 +533,7 @@ export class HudController {
         b.addEventListener('click', () => this.app.toggleTabletopRoom(b.dataset.toggleRoom));
       });
     } else if (st.tier === 'tabletop' && st.gmTab === 'tokens') {
+      const bp = st.tabletop.blueprint;
       const tokens = st.tabletop.tokens || [];
       body.innerHTML = `
         <div class="btn-row">
@@ -463,18 +541,21 @@ export class HudController {
           <button type="button" class="panel-btn is-jade" id="ttSyncChars">↻ Герої з Листа</button>
         </div>
         <div class="section-label">Токени на сцені (${tokens.length})</div>
-        ${tokens.map((tk) => `
+        ${tokens.map((tk) => {
+          const fl = bp?.floors?.find((f) => f.id === tk.floorId);
+          return `
           <div class="list-item">
             <span class="color-swatch" style="background:${tk.color}"></span>
             <div class="list-item-main" data-sel-tk="${tk.id}">
               <div class="list-item-title">${esc(tk.name)}</div>
-              <div class="list-item-sub">HP ${tk.hp}/${tk.maxHp} · ${tk.kind === 'player' ? 'Гравець' : 'Загроза'}</div>
+              <div class="list-item-sub">HP ${tk.hp}/${tk.maxHp} · ${tk.kind === 'player' ? 'Гравець' : 'Загроза'}${fl ? ` · ${esc(fl.levelLabel)}` : ''}</div>
             </div>
             <button type="button" class="toggle-chip" data-hp-minus="${tk.id}">−</button>
             <button type="button" class="toggle-chip" data-hp-plus="${tk.id}">+</button>
             <button type="button" class="toggle-chip" data-del-tk="${tk.id}">✕</button>
           </div>
-        `).join('')}
+        `;
+        }).join('')}
       `;
       body.querySelector('#ttAddEnemy').addEventListener('click', () => this.app.spawnEnemyToken());
       body.querySelector('#ttSyncChars').addEventListener('click', () => this.app.syncTokensFromCharacters(true));

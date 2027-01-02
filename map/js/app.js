@@ -11,7 +11,7 @@ import { SECTOR1_SUBZONES, SECTOR1_STRUCTURES } from './data/sector1_gardens.js'
 import { createMistTextureCanvas, clamp } from './engine/noise.js';
 import { ContinentRenderer } from './engine/continent_renderer.js';
 import { RegionRenderer } from './engine/region_renderer.js';
-import { TabletopEngine, buildStructureBlueprint, computeVitruviaPool, rollVitruviaDice, VITRUVIA_STATS } from './engine/tabletop_engine.js';
+import { TabletopEngine, buildStructureBlueprint, getActiveFloor, computeVitruviaPool, rollVitruviaDice, VITRUVIA_STATS } from './engine/tabletop_engine.js';
 import { MapSync } from './sync/map_sync.js';
 import { HudController } from './ui/hud_controller.js';
 
@@ -65,6 +65,7 @@ class EntropiaMapApp {
       partyPos: { x: 4.4, y: 10.6, label: 'Загін Дослідників' },
       routePoints: [],
       hoveredSectorId: null,
+      regionFilter: 'all',
       selected: null,
       pings: [],
       characters: [],
@@ -75,10 +76,12 @@ class EntropiaMapApp {
       tabletop: {
         structureId: 's1_eden_alpha',
         blueprint: null,
+        activeFloorId: null,
         gridType: 'hex',
         tokens: [],
         selectedTokenId: null,
         measure: null,
+        dragMeasure: null,
       },
     };
 
@@ -90,6 +93,8 @@ class EntropiaMapApp {
       moved: false,
       startCamX: 0,
       startCamY: 0,
+      dragOriginX: 0,
+      dragOriginY: 0,
       tokenId: null,
     };
 
@@ -320,12 +325,62 @@ class EntropiaMapApp {
     cam.tzoom = clamp(zoom, 0.55, 4.5);
   }
 
+  setRegionFilter(filter) {
+    this.state.regionFilter = filter || 'all';
+    this.hud.renderRegionLegend();
+  }
+
+  setTabletopFloor(floorId, syncToPlayers = false) {
+    const bp = this.state.tabletop.blueprint;
+    if (!bp?.floors?.some((f) => f.id === floorId)) return;
+    this.state.tabletop.activeFloorId = floorId;
+    this.state.tabletop.measure = null;
+    this.state.tabletop.dragMeasure = null;
+    this.hud.renderAll();
+    const fl = getActiveFloor(bp, floorId);
+    if (fl) this.hud.toast(`${fl.levelLabel} (${fl.elevationM}): ${fl.name}`);
+    if (syncToPlayers && this.state.role === 'gm') {
+      this.sync.publish({ type: 'TABLETOP_FLOOR', floorId });
+    }
+  }
+
+  moveTokensToFloor(floorId, mode = 'mine') {
+    const bp = this.state.tabletop.blueprint;
+    if (!bp?.floors?.some((f) => f.id === floorId)) return;
+    const fl = getActiveFloor(bp, floorId);
+    const lift = fl?.lifts?.[0];
+    let moved = 0;
+    this.state.tabletop.tokens.forEach((tk, idx) => {
+      const shouldMove =
+        mode === 'all'
+          ? tk.kind === 'player'
+          : mode === 'selected'
+            ? tk.id === this.state.tabletop.selectedTokenId
+            : tk.kind === 'player' && (!this.state.activeCharId || tk.charId === this.state.activeCharId || idx === 0);
+      if (!shouldMove) return;
+      tk.floorId = floorId;
+      if (lift) {
+        tk.x = clamp(lift.x + (idx % 2 === 0 ? -0.9 : 0.9), 2, bp.widthM - 2);
+        tk.y = clamp(lift.y + 1.4, 2, bp.heightM - 2);
+      }
+      moved += 1;
+    });
+    if (moved > 0) {
+      this.sync.publish({ type: 'TABLETOP_TOKENS', tokens: this.state.tabletop.tokens });
+      this.hud.renderFloorSwitcher();
+      if (this.state.gmDockOpen) this.hud.renderGmDock();
+      this.hud.toast(`Перенесено фішок на ${fl.levelLabel}: ${moved}`);
+    }
+  }
+
   openTabletop(structure, syncToPlayers = false) {
     const bp = buildStructureBlueprint(structure);
     this.state.tabletop.structureId = structure?.id || 'custom';
     this.state.tabletop.blueprint = bp;
+    this.state.tabletop.activeFloorId = bp.defaultFloorId || bp.floors?.[0]?.id || 'f1';
     this.state.tabletop.gridType = bp.defaultGrid || 'square';
     this.state.tabletop.measure = null;
+    this.state.tabletop.dragMeasure = null;
     this.state.tabletop.selectedTokenId = null;
     this.tabletopEngine.setCustomBackground('');
 
@@ -340,7 +395,7 @@ class EntropiaMapApp {
     this.state.tool = 'pan';
     this.hud.renderAll();
     this.hud.updateScaleBar(this.viewW, this.viewH);
-    this.hud.toast(`Тактичний стіл: ${bp.title}`);
+    this.hud.toast(`Тактичний стіл: ${bp.title} (${bp.floors.length} ярус.)`);
 
     if (syncToPlayers && this.state.role === 'gm') {
       this.sync.publish({ type: 'OPEN_TABLETOP', structureId: structure.id, title: structure.title, blueprintType: structure.blueprintType });
@@ -360,26 +415,40 @@ class EntropiaMapApp {
   syncTokensFromCharacters(notify = false) {
     const bp = this.state.tabletop.blueprint;
     if (!bp) return;
+    const defaultFloor = this.state.tabletop.activeFloorId || bp.defaultFloorId || 'f1';
+    const existingByChar = new Map(
+      (this.state.tabletop.tokens || []).filter((t) => t.kind === 'player').map((t) => [t.charId, t])
+    );
     const existingEnemies = (this.state.tabletop.tokens || []).filter((t) => t.kind !== 'player');
     const chars = this.state.characters.length
       ? this.state.characters
-      : [{ id: 'demo_op', name: 'Оперативник', hp: 100, maxHp: 100 }];
+      : [
+          { id: 'demo_op', name: 'Оперативник', hp: 100, maxHp: 100 },
+          { id: 'demo_ally', name: 'Напарник', hp: 85, maxHp: 100 },
+        ];
 
     const playerTokens = chars.map((c, idx) => {
+      const charId = c.id || `p_${idx}`;
+      const prev = existingByChar.get(charId);
       const sp = bp.spawnPoints[idx % bp.spawnPoints.length] || { x: bp.widthM / 2 + idx * 1.6, y: bp.heightM - 6 };
       return {
-        id: `tk_p_${c.id || idx}`,
-        charId: c.id || `p_${idx}`,
+        id: `tk_p_${charId}`,
+        charId,
         name: c.name || `Гравець ${idx + 1}`,
         kind: 'player',
         color: idx % 2 === 0 ? '#34d399' : '#7dd3fc',
         sizeM: 1.35,
         hp: Number(c.hp ?? 100),
         maxHp: Number(c.maxHp ?? 100),
-        x: sp.x,
-        y: sp.y,
+        floorId: notify && prev?.floorId ? prev.floorId : defaultFloor,
+        x: notify && prev ? prev.x : sp.x,
+        y: notify && prev ? prev.y : sp.y,
       };
     });
+
+    if (!this.state.activeCharId && playerTokens.length) {
+      this.state.activeCharId = playerTokens[0].charId;
+    }
 
     this.state.tabletop.tokens = [...playerTokens, ...existingEnemies];
     if (notify) {
@@ -391,6 +460,7 @@ class EntropiaMapApp {
   spawnEnemyToken() {
     const bp = this.state.tabletop.blueprint;
     if (!bp) return;
+    const flId = this.state.tabletop.activeFloorId || bp.defaultFloorId || 'f1';
     const count = this.state.tabletop.tokens.filter((t) => t.kind === 'enemy').length + 1;
     this.state.tabletop.tokens.push({
       id: `tk_e_${Date.now()}_${count}`,
@@ -400,10 +470,12 @@ class EntropiaMapApp {
       sizeM: 1.5,
       hp: 60,
       maxHp: 60,
+      floorId: flId,
       x: bp.widthM / 2 + (Math.random() - 0.5) * 6,
       y: bp.heightM / 2 + (Math.random() - 0.5) * 6,
     });
     this.sync.publish({ type: 'TABLETOP_TOKENS', tokens: this.state.tabletop.tokens });
+    this.hud.renderFloorSwitcher();
     this.hud.renderGmDock();
   }
 
@@ -418,6 +490,7 @@ class EntropiaMapApp {
   deleteToken(tokenId) {
     this.state.tabletop.tokens = this.state.tabletop.tokens.filter((t) => t.id !== tokenId);
     this.sync.publish({ type: 'TABLETOP_TOKENS', tokens: this.state.tabletop.tokens });
+    this.hud.renderFloorSwitcher();
     this.hud.renderGmDock();
   }
 
@@ -427,16 +500,19 @@ class EntropiaMapApp {
   }
 
   toggleTabletopRoom(roomId) {
-    const rm = this.state.tabletop.blueprint?.rooms?.find((r) => r.id === roomId);
+    const fl = getActiveFloor(this.state.tabletop.blueprint, this.state.tabletop.activeFloorId);
+    const rm = fl?.rooms?.find((r) => r.id === roomId);
     if (!rm) return;
     rm.unlocked = !rm.unlocked;
-    this.sync.publish({ type: 'TABLETOP_ROOMS', rooms: this.state.tabletop.blueprint.rooms });
+    this.sync.publish({ type: 'TABLETOP_ROOMS', floorId: fl.id, rooms: fl.rooms });
     this.hud.renderGmDock();
   }
 
   setAllTabletopRooms(open) {
-    (this.state.tabletop.blueprint?.rooms || []).forEach((r) => { r.unlocked = open; });
-    this.sync.publish({ type: 'TABLETOP_ROOMS', rooms: this.state.tabletop.blueprint.rooms });
+    const fl = getActiveFloor(this.state.tabletop.blueprint, this.state.tabletop.activeFloorId);
+    if (!fl) return;
+    (fl.rooms || []).forEach((r) => { r.unlocked = open; });
+    this.sync.publish({ type: 'TABLETOP_ROOMS', floorId: fl.id, rooms: fl.rooms });
     this.hud.renderGmDock();
   }
 
@@ -654,9 +730,13 @@ class EntropiaMapApp {
       this.openTabletop(stObj, false);
     } else if (ev.type === 'TABLETOP_TOKENS' && Array.isArray(ev.tokens)) {
       this.state.tabletop.tokens = ev.tokens;
+      this.hud.renderFloorSwitcher();
       if (this.state.tier === 'tabletop' && this.state.gmDockOpen) this.hud.renderGmDock();
+    } else if (ev.type === 'TABLETOP_FLOOR' && ev.floorId && this.state.role !== 'gm') {
+      this.setTabletopFloor(ev.floorId, false);
     } else if (ev.type === 'TABLETOP_ROOMS' && Array.isArray(ev.rooms) && this.state.tabletop.blueprint) {
-      this.state.tabletop.blueprint.rooms = ev.rooms;
+      const fl = getActiveFloor(this.state.tabletop.blueprint, ev.floorId || this.state.tabletop.activeFloorId);
+      if (fl) fl.rooms = ev.rooms;
       if (this.state.tier === 'tabletop' && this.state.gmDockOpen) this.hud.renderGmDock();
     }
   }
@@ -685,11 +765,14 @@ class EntropiaMapApp {
       moved: false,
       startCamX: cam.tx,
       startCamY: cam.ty,
+      dragOriginX: 0,
+      dragOriginY: 0,
       tokenId: null,
     };
 
     if (this.state.tier === 'tabletop') {
       const bp = this.state.tabletop.blueprint;
+      const fl = getActiveFloor(bp, this.state.tabletop.activeFloorId);
       const w = this.tabletopEngine.screenToWorld(sx, sy, this.viewW, this.viewH, cam, bp);
       if (this.state.tool.startsWith('measure_')) {
         const mode = this.state.tool.replace('measure_', '');
@@ -697,12 +780,19 @@ class EntropiaMapApp {
         this.state.tabletop.measure = { mode, ax: w.x, ay: w.y, bx: w.x, by: w.y };
         return;
       }
-      const tk = this.tabletopEngine.hitTestToken(w.x, w.y, this.viewW, this.viewH, cam, bp, this.state.tabletop.tokens);
-      if (tk && (this.state.role === 'gm' || tk.charId === this.state.activeCharId)) {
+      const tk = this.tabletopEngine.hitTestToken(w.x, w.y, this.viewW, this.viewH, cam, bp, this.state.tabletop.tokens, fl?.id);
+      if (tk && (this.state.role === 'gm' || tk.kind === 'player')) {
         this.drag.mode = 'token';
         this.drag.tokenId = tk.id;
+        this.drag.dragOriginX = tk.x;
+        this.drag.dragOriginY = tk.y;
         this.state.tabletop.selectedTokenId = tk.id;
+        this.state.tabletop.dragMeasure = { ax: tk.x, ay: tk.y, bx: tk.x, by: tk.y };
+        this.canvas.classList.add('is-dragging');
         return;
+      } else if (tk) {
+        this.state.tabletop.selectedTokenId = tk.id;
+        this.hud.toast('Лише Майстер може рухати ворожі фішки.');
       }
     }
 
@@ -733,11 +823,26 @@ class EntropiaMapApp {
       this.state.tabletop.measure.bx = w.x;
       this.state.tabletop.measure.by = w.y;
     } else if (this.drag.mode === 'token' && this.drag.tokenId) {
-      const w = this.tabletopEngine.screenToWorld(sx, sy, this.viewW, this.viewH, cam, this.state.tabletop.blueprint);
+      const bp = this.state.tabletop.blueprint;
+      const w = this.tabletopEngine.screenToWorld(sx, sy, this.viewW, this.viewH, cam, bp);
       const tk = this.state.tabletop.tokens.find((t) => t.id === this.drag.tokenId);
       if (tk) {
-        tk.x = clamp(w.x, 1, this.state.tabletop.blueprint.widthM - 1);
-        tk.y = clamp(w.y, 1, this.state.tabletop.blueprint.heightM - 1);
+        let nx = w.x;
+        let ny = w.y;
+        // Легка прив'язка до половини клітинки (Shift вимикає прив'язку)
+        if (!e.shiftKey && this.state.tabletop.gridType !== 'none') {
+          const snap = (bp.cellSizeM || 1.5) * 0.5;
+          nx = Math.round(nx / snap) * snap;
+          ny = Math.round(ny / snap) * snap;
+        }
+        tk.x = clamp(nx, 1, bp.widthM - 1);
+        tk.y = clamp(ny, 1, bp.heightM - 1);
+        this.state.tabletop.dragMeasure = {
+          ax: this.drag.dragOriginX,
+          ay: this.drag.dragOriginY,
+          bx: tk.x,
+          by: tk.y,
+        };
       }
     } else if (this.drag.mode === 'pan') {
       if (this.state.tier === 'continent') {
@@ -761,11 +866,19 @@ class EntropiaMapApp {
     if (!this.drag.active) return;
     const wasMoved = this.drag.moved;
     const mode = this.drag.mode;
+    const draggedTokenId = this.drag.tokenId;
     this.drag.active = false;
     this.canvas.classList.remove('is-dragging');
+    this.state.tabletop.dragMeasure = null;
 
     if (mode === 'token' && wasMoved) {
       this.sync.publish({ type: 'TABLETOP_TOKENS', tokens: this.state.tabletop.tokens });
+      const tk = this.state.tabletop.tokens.find((t) => t.id === draggedTokenId);
+      const fl = getActiveFloor(this.state.tabletop.blueprint, this.state.tabletop.activeFloorId);
+      if (tk && fl?.lifts?.length) {
+        const onLift = fl.lifts.some((lf) => Math.hypot(tk.x - lf.x, tk.y - lf.y) <= (lf.r || 1.7) + 0.9);
+        if (onLift) this.hud.toast('⇅ Фішка біля ліфта/сходів — обери інший ярус праворуч!');
+      }
       return;
     }
     if (wasMoved || mode === 'measure') return;

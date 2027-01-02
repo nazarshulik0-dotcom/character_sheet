@@ -1252,3 +1252,254 @@ dialog.map-dialog::backdrop {
     gap: 8px;
   }
 }
+
+/* ==========================================================================
+   v2.1 — FROSTED LIQUID GLASSMORPHISM, REGION LEGEND & FLOOR SWITCHER
+   ========================================================================== */
+.glass-pill,
+.brand-mark,
+.icon-btn,
+.role-chip,
+.bottom-dock,
+.route-banner,
+.hud-restore-pill {
+  background: linear-gradient(135deg, rgba(24, 44, 60, 0.44) 0%, rgba(10, 20, 30, 0.30) 100%);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow:
+    0 14px 36px rgba(2, 8, 16, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.gm-dock,
+.inspector-panel,
+.dice-drawer,
+.map-dialog {
+  background: linear-gradient(150deg, rgba(20, 38, 52, 0.54) 0%, rgba(9, 17, 26, 0.42) 100%);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 22px 58px rgba(2, 8, 16, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+}
+
+[data-lighting="bionight"] .glass-pill,
+[data-lighting="bionight"] .brand-mark,
+[data-lighting="bionight"] .icon-btn,
+[data-lighting="bionight"] .role-chip,
+[data-lighting="bionight"] .bottom-dock,
+[data-lighting="bionight"] .route-banner,
+[data-lighting="bionight"] .gm-dock,
+[data-lighting="bionight"] .inspector-panel,
+[data-lighting="bionight"] .dice-drawer {
+  background: linear-gradient(145deg, rgba(10, 32, 46, 0.52) 0%, rgba(4, 14, 24, 0.40) 100%);
+  border-color: rgba(125, 211, 252, 0.26);
+}
+
+.icon-btn:hover,
+.brand-mark:hover,
+.role-chip:hover {
+  background: linear-gradient(135deg, rgba(36, 62, 82, 0.58) 0%, rgba(16, 30, 42, 0.46) 100%);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.region-legend {
+  position: fixed;
+  left: var(--ui-gap);
+  bottom: 48px;
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, rgba(20, 38, 52, 0.48) 0%, rgba(8, 18, 28, 0.34) 100%);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow:
+    0 12px 30px rgba(2, 8, 16, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  max-width: calc(100vw - 28px);
+  overflow-x: auto;
+}
+
+.legend-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+
+.legend-chip:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.legend-chip.is-active {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.floor-switcher {
+  position: fixed;
+  right: var(--ui-gap);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  width: 174px;
+  max-width: calc(100vw - 28px);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(155deg, rgba(22, 40, 56, 0.50) 0%, rgba(8, 17, 26, 0.36) 100%);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 18px 46px rgba(2, 8, 16, 0.50),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+body.hud-hidden .hud-layer.floor-switcher {
+  transform: translate(18px, -50%);
+}
+
+.floor-switcher-title {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-amber);
+  padding: 0 2px 3px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.floor-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s, border-color 0.16s, color 0.16s;
+}
+
+.floor-btn:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--text-primary);
+}
+
+.floor-btn.is-active {
+  background: linear-gradient(135deg, rgba(212, 168, 83, 0.26) 0%, rgba(52, 211, 153, 0.14) 100%);
+  border-color: rgba(212, 168, 83, 0.58);
+  color: var(--text-primary);
+}
+
+.floor-btn-top {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.floor-elev {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent-jade);
+}
+
+.floor-btn-name {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.floor-btn.is-active .floor-btn-name {
+  color: var(--text-secondary);
+}
+
+.floor-tk-badge {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(52, 211, 153, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+}
+
+.floor-move-btn {
+  appearance: none;
+  margin-top: 2px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  background: rgba(52, 211, 153, 0.14);
+  color: #a7f3d0;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.floor-move-btn:hover {
+  background: rgba(52, 211, 153, 0.24);
+}
+
+@media (max-width: 720px) {
+  .region-legend {
+    bottom: 58px;
+    left: 8px;
+  }
+  .floor-switcher {
+    right: 8px;
+    top: 56px;
+    transform: none;
+    width: auto;
+    max-width: 146px;
+    padding: 7px;
+  }
+  body.hud-hidden .hud-layer.floor-switcher {
+    transform: translateX(18px);
+  }
+}
+
