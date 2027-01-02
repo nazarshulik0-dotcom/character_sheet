@@ -22,6 +22,7 @@ import {
 } from '../data/sector1_gardens.js';
 import { MARKER_CATEGORIES } from '../data/world_lore.js';
 import { sampleArkContinent, regionKmToContinent, distToPolyline, ARK_SEA_LEVEL } from './ark_geography.js';
+import { drawAtlasSprite } from './art_assets.js';
 
 const REG_BAKE_W = 1000;
 const REG_BAKE_H = 1320;
@@ -31,8 +32,9 @@ const REG_MASK_W = 400;
 const REG_MASK_H = 528;
 
 export class RegionRenderer {
-  constructor(mistCanvas) {
+  constructor(mistCanvas, artAssets = null) {
     this.mistCanvas = mistCanvas;
+    this.artAssets = artAssets || null;
     this.noise = new SeededNoise2D(5501);
     this.detailNoise = new SeededNoise2D(8821);
     this.grainNoise = new SeededNoise2D(6113);
@@ -66,6 +68,106 @@ export class RegionRenderer {
     this.bakeSubzoneGrid();
     this.forestProps = this.generateAlienForest();
     this.bakeBaseTerrain();
+    if (this.artAssets?.sector1Day) {
+      this.applyPaintedArt(this.artAssets);
+    }
+  }
+
+  applyPaintedArt(art) {
+    this.artAssets = art;
+    if (art?.sector1Day) {
+      this.bakePaintedTerrain(art);
+    }
+  }
+
+  bakePaintedTerrain(art) {
+    const dCtx = this.dayCanvas.getContext('2d');
+    dCtx.clearRect(0, 0, REG_BAKE_W, REG_BAKE_H);
+    dCtx.drawImage(art.sector1Day, 0, 0, REG_BAKE_W, REG_BAKE_H);
+
+    const nCtx = this.nightCanvas.getContext('2d');
+    nCtx.clearRect(0, 0, REG_BAKE_W, REG_BAKE_H);
+    nCtx.drawImage(art.sector1Day, 0, 0, REG_BAKE_W, REG_BAKE_H);
+
+    const nImg = nCtx.getImageData(0, 0, REG_BAKE_W, REG_BAKE_H);
+    const nd = nImg.data;
+    for (let y = 0; y < REG_BAKE_H; y++) {
+      const ny = y / REG_BAKE_H;
+      for (let x = 0; x < REG_BAKE_W; x++) {
+        const o = (y * REG_BAKE_W + x) * 4;
+        const a = nd[o + 3];
+        if (a < 4) continue;
+        const r = nd[o];
+        const g = nd[o + 1];
+        const b = nd[o + 2];
+        // Глибокі сутінки зі збереженням біолюмінесцентних річок, спор і західного розлому
+        let nr = r * 0.27 + 4;
+        let ng = g * 0.39 + 9;
+        let nb = b * 0.58 + 18;
+        const isCyanWater = b > r + 18 && b > 108 && g > 92;
+        const isBioSpore = g > r + 18 && b > r + 12 && g > 135;
+        const isCrimsonEdge = x < REG_BAKE_W * 0.36 && r > g + 26 && r > 105;
+        const isGoldenCitadel = ny > 0.86 && r > 175 && g > 155;
+        if (isCyanWater) {
+          ng += 26;
+          nb += 44;
+        } else if (isBioSpore) {
+          ng += 46;
+          nb += 48;
+        } else if (isCrimsonEdge) {
+          nr += 34;
+          nb += 14;
+        } else if (isGoldenCitadel) {
+          nr += 24;
+          ng += 22;
+          nb += 18;
+        }
+        nd[o] = clamp(Math.round(nr), 0, 255);
+        nd[o + 1] = clamp(Math.round(ng), 0, 255);
+        nd[o + 2] = clamp(Math.round(nb), 0, 255);
+      }
+    }
+    nCtx.putImageData(nImg, 0, 0);
+
+    // Делікатні стежки, естакади монорейки та межі підзон поверх живописного полотна
+    for (const [tCtx, isNight] of [[dCtx, false], [nCtx, true]]) {
+      tCtx.save();
+      tCtx.lineCap = 'round';
+      tCtx.lineJoin = 'round';
+      for (const trail of SECTOR1_TRAILS) {
+        this.strokeSmoothSpline(tCtx, trail, isNight ? 'rgba(6, 14, 20, 0.34)' : 'rgba(28, 32, 22, 0.24)', 5.2);
+        this.strokeSmoothSpline(tCtx, trail, isNight ? 'rgba(202, 192, 166, 0.16)' : 'rgba(232, 218, 184, 0.34)', 2.2);
+      }
+      for (const rail of SECTOR1_MONORAIL) {
+        tCtx.save();
+        tCtx.translate(3, 4);
+        tCtx.setLineDash([18, 6]);
+        this.strokeSmoothSpline(tCtx, rail, 'rgba(2, 6, 10, 0.38)', 4.8);
+        tCtx.restore();
+
+        tCtx.save();
+        tCtx.setLineDash([18, 6]);
+        this.strokeSmoothSpline(tCtx, rail, isNight ? 'rgba(30, 53, 64, 0.72)' : 'rgba(72, 82, 86, 0.68)', 4.0);
+        this.strokeSmoothSpline(tCtx, rail, isNight ? 'rgba(186, 230, 253, 0.42)' : 'rgba(232, 238, 236, 0.58)', 1.7);
+        tCtx.setLineDash([]);
+        tCtx.restore();
+      }
+      tCtx.strokeStyle = isNight ? 'rgba(125, 211, 252, 0.12)' : 'rgba(240, 232, 214, 0.14)';
+      tCtx.lineWidth = 1.0;
+      tCtx.setLineDash([5, 8]);
+      for (const sz of SECTOR1_SUBZONES) {
+        tCtx.beginPath();
+        sz.polygon.forEach(([px, py], idx) => {
+          const [bx, by] = this.kmToBake(px, py);
+          if (idx === 0) tCtx.moveTo(bx, by);
+          else tCtx.lineTo(bx, by);
+        });
+        tCtx.closePath();
+        tCtx.stroke();
+      }
+      tCtx.setLineDash([]);
+      tCtx.restore();
+    }
   }
 
   sampleCoarseContinentField() {
@@ -937,6 +1039,7 @@ export class RegionRenderer {
     const viewMaxX = camera.x + (viewW * 0.5) / ppk + 1.2;
     const viewMinY = camera.y - (viewH * 0.5) / ppk - 1.2;
     const viewMaxY = camera.y + (viewH * 0.5) / ppk + 1.2;
+    const hasAtlas = !!this.artAssets?.structuresAtlas;
 
     ctx.save();
     for (let i = 0; i < this.forestProps.length; i++) {
@@ -947,6 +1050,34 @@ export class RegionRenderer {
 
       const s = this.worldToScreen(t.x, t.y, viewW, viewH, camera);
       const rad = Math.max(2.6, t.r * ppk);
+
+      if (hasAtlas) {
+        if (lod === 3 && t.type === 'mushroom') {
+          const sz = Math.max(10, rad * 2.55);
+          ctx.save();
+          ctx.globalAlpha = isNight ? 0.72 : 0.68;
+          ctx.translate(s.x, s.y);
+          ctx.rotate(t.rot);
+          drawAtlasSprite(ctx, this.artAssets, 'vtt_mushroom', isNight, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        } else if (lod === 3 && (t.type === 'canopy' || t.type === 'spiral_tree') && i % 6 === 0) {
+          const sz = Math.max(12, rad * 2.75);
+          ctx.save();
+          ctx.globalAlpha = isNight ? 0.58 : 0.64;
+          ctx.translate(s.x, s.y);
+          ctx.rotate(t.rot);
+          drawAtlasSprite(ctx, this.artAssets, 'vtt_tree', isNight, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        }
+        if (isNight && t.glow && Math.sin(timeSec * 1.45 + i * 0.7) > 0.36) {
+          const col = t.type === 'mushroom' ? 'rgba(94, 234, 212, 0.36)' : 'rgba(110, 231, 183, 0.28)';
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, Math.max(2.2, rad * 0.72), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        continue;
+      }
 
       if (t.type === 'mushroom') {
         ctx.fillStyle = isNight ? 'rgba(46, 230, 182, 0.74)' : '#4ca89c';
@@ -1062,6 +1193,10 @@ export class RegionRenderer {
    * Повноцінні архітектурні мініатюри (вид зверху) для всіх 23 локацій Сектора I.
    */
   drawArchitecturalStructure(ctx, st, r, isNight, lod, isHi, timeSec) {
+    if (this.artAssets?.structuresAtlas && this.drawPaintedStructure(ctx, st, r, isNight, isHi, timeSec)) {
+      return;
+    }
+
     const bp = st.blueprintType;
     const strokeHi = '#f5dfaa';
 
@@ -1103,6 +1238,182 @@ export class RegionRenderer {
       // Резерв: камʼяний шестигранник замість пін-іконки
       this.drawHex(ctx, 0, 0, r * 0.72, isHi ? strokeHi : '#d4a853', '#2d373d');
     }
+  }
+
+  getPaintedSpriteMeta(st) {
+    const bp = st.blueprintType;
+    if (bp === 'biodome_mega') return { key: 'biodome_mega', scale: 2.38, rot: 0 };
+    if (bp === 'biodome_medium') {
+      if (st.domeVariant === 'miko') return { key: 'biodome_miko', scale: 2.34, rot: 0 };
+      if (st.domeVariant === 'hydro' || st.domeVariant === 'cryo_flora') return { key: 'biodome_hydro', scale: 2.34, rot: 0 };
+      return { key: 'biodome_standard', scale: 2.34, rot: 0 };
+    }
+    const map = {
+      beacon_raphael: { key: 'beacon_raphael', scale: 2.42, rot: 0 },
+      metro_wagon_hub: { key: 'metro_wagon_hub', scale: 2.58, rot: st.angle || 0 },
+      ruin_orbital_ring: { key: 'ruin_orbital_ring', scale: 2.44, rot: st.angle || 0 },
+      ruin_hex_spire: { key: 'ruin_hex_spire', scale: 2.44, rot: st.angle || 0 },
+      ruin_megamachine_ribs: { key: 'ruin_megamachine_ribs', scale: 2.52, rot: st.angle || 0 },
+      ruin_cryo_vault: { key: 'ruin_cryo_vault', scale: 2.42, rot: st.angle || 0 },
+      ruin_relay_pylon: { key: 'ruin_relay_pylon', scale: 2.42, rot: st.angle || 0 },
+      ruin_memory_well: { key: 'ruin_memory_well', scale: 2.38, rot: st.angle || 0 },
+      stela_plaza: { key: 'stela_plaza', scale: 2.36, rot: 0 },
+      crystal_spring: { key: 'crystal_spring', scale: 2.38, rot: 0 },
+      drone_depot: { key: 'drone_depot', scale: 2.48, rot: st.angle || 0 },
+      aqueduct_bridge: { key: 'aqueduct_bridge', scale: 2.66, rot: st.angle || 0 },
+      drainage_pier: { key: 'drainage_pier', scale: 2.5, rot: 0 },
+      perimeter_breach: { key: 'perimeter_breach', scale: 2.44, rot: st.angle || -0.62 },
+      ciel_gate_fortress: { key: 'ciel_gate_fortress', scale: 2.62, rot: 0 },
+    };
+    return map[bp] || null;
+  }
+
+  drawPaintedStructure(ctx, st, r, isNight, isHi, timeSec) {
+    const meta = this.getPaintedSpriteMeta(st);
+    if (!meta) return false;
+    const bp = st.blueprintType;
+    const sz = r * meta.scale;
+
+    // 1. Обертовий подвійний світловий промінь Маяка ПІД вежею
+    if (bp === 'beacon_raphael') {
+      ctx.save();
+      ctx.rotate(timeSec * 0.42);
+      const beamR = r * 3.1;
+      const beam = ctx.createRadialGradient(0, 0, r * 0.14, 0, 0, beamR);
+      beam.addColorStop(0, isNight ? 'rgba(125, 240, 255, 0.48)' : 'rgba(103, 232, 249, 0.30)');
+      beam.addColorStop(0.55, isNight ? 'rgba(56, 189, 248, 0.18)' : 'rgba(103, 232, 249, 0.10)');
+      beam.addColorStop(1, 'rgba(103, 232, 249, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, beamR, -0.24, 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, beamR, Math.PI - 0.24, Math.PI + 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Мʼяка контактна тінь на землі
+    ctx.fillStyle = isNight ? 'rgba(2, 6, 12, 0.56)' : 'rgba(8, 16, 14, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(r * 0.08, r * 0.12, r * 1.04, r * 0.96, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Золоте виділення при виборі або наведенні
+    if (isHi) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 223, 170, 0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.shadowColor = 'rgba(245, 223, 170, 0.55)';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Художньо намальована архітектурна мініатюра з атласу
+    ctx.save();
+    if (meta.rot) ctx.rotate(meta.rot);
+    const drawn = drawAtlasSprite(ctx, this.artAssets, meta.key, isNight, -sz * 0.5, -sz * 0.5, sz, sz);
+    ctx.restore();
+    if (!drawn) return false;
+
+    // 5. Легкі акценти підтипів середніх куполів
+    if (bp === 'biodome_medium' && st.domeVariant === 'cryo_flora') {
+      ctx.strokeStyle = isNight ? 'rgba(186, 230, 253, 0.6)' : 'rgba(224, 242, 254, 0.58)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (bp === 'biodome_medium' && st.domeVariant === 'seed_vault') {
+      ctx.strokeStyle = isNight ? 'rgba(245, 223, 170, 0.52)' : 'rgba(212, 168, 83, 0.58)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 6. Живі анімації поверх ілюстрацій
+    if (bp === 'beacon_raphael') {
+      const pulse = 0.72 + 0.28 * Math.sin(timeSec * 3.0);
+      const core = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 0.52);
+      core.addColorStop(0, `rgba(224, 252, 255, ${(0.92 * pulse).toFixed(2)})`);
+      core.addColorStop(0.45, `rgba(103, 232, 249, ${(0.42 * pulse).toFixed(2)})`);
+      core.addColorStop(1, 'rgba(103, 232, 249, 0)');
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (bp === 'metro_wagon_hub') {
+      const flick = 0.75 + 0.25 * Math.sin(timeSec * 7.2) * Math.cos(timeSec * 3.1);
+      ctx.save();
+      ctx.rotate(meta.rot);
+      const fx = -r * 0.14;
+      const fy = r * 0.52;
+      const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, r * 0.42);
+      fg.addColorStop(0, `rgba(255, 214, 120, ${(0.88 * flick).toFixed(2)})`);
+      fg.addColorStop(0.45, `rgba(249, 115, 22, ${(0.42 * flick).toFixed(2)})`);
+      fg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(fx, fy, r * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (
+      bp === 'ruin_orbital_ring' ||
+      bp === 'ruin_hex_spire' ||
+      bp === 'ruin_megamachine_ribs' ||
+      bp === 'ruin_relay_pylon'
+    ) {
+      const pulse = 0.55 + 0.45 * Math.sin(timeSec * 2.2 + (st.x || 0));
+      const ox = bp === 'ruin_megamachine_ribs' ? r * 0.44 : 0;
+      ctx.save();
+      ctx.rotate(meta.rot);
+      const ag = ctx.createRadialGradient(ox, 0, 1, ox, 0, r * 0.55);
+      ag.addColorStop(0, `rgba(253, 214, 118, ${(0.42 * pulse).toFixed(2)})`);
+      ag.addColorStop(1, 'rgba(217, 119, 6, 0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(ox, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (bp === 'perimeter_breach') {
+      const pulse = 0.65 + 0.35 * Math.sin(timeSec * 3.2);
+      const rg = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 0.72);
+      rg.addColorStop(0, `rgba(255, 92, 138, ${(0.58 * pulse).toFixed(2)})`);
+      rg.addColorStop(0.5, `rgba(225, 29, 72, ${(0.22 * pulse).toFixed(2)})`);
+      rg.addColorStop(1, 'rgba(225, 29, 72, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (bp === 'ciel_gate_fortress') {
+      const pulse = 0.6 + 0.4 * Math.sin(timeSec * 2.0);
+      ctx.strokeStyle = `rgba(125, 235, 255, ${(0.68 * pulse).toFixed(2)})`;
+      ctx.lineWidth = Math.max(2, r * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.52, r * 0.96);
+      ctx.lineTo(r * 0.52, r * 0.96);
+      ctx.stroke();
+    } else if (bp === 'stela_plaza' || bp === 'crystal_spring' || bp === 'ruin_memory_well') {
+      const pulse = 0.5 + 0.5 * Math.sin(timeSec * 2.1 + (st.y || 0));
+      const col = bp === 'crystal_spring' ? '52, 211, 153' : '103, 232, 249';
+      const sg = ctx.createRadialGradient(0, 0, 1, 0, 0, r * 0.56);
+      sg.addColorStop(0, `rgba(${col}, ${(0.42 * pulse).toFixed(2)})`);
+      sg.addColorStop(1, `rgba(${col}, 0)`);
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return true;
   }
 
   drawBioDomeMega(ctx, r, intact, isNight, lod, isHi) {

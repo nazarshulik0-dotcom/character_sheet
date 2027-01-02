@@ -12,6 +12,7 @@ import { createMistTextureCanvas, clamp } from './engine/noise.js';
 import { ContinentRenderer } from './engine/continent_renderer.js';
 import { RegionRenderer } from './engine/region_renderer.js';
 import { TabletopEngine, buildStructureBlueprint, getActiveFloor, computeVitruviaPool, rollVitruviaDice, VITRUVIA_STATS } from './engine/tabletop_engine.js';
+import { loadMapArtAssets } from './engine/art_assets.js';
 import { MapSync } from './sync/map_sync.js';
 import { HudController } from './ui/hud_controller.js';
 
@@ -99,6 +100,7 @@ class EntropiaMapApp {
       tokenId: null,
     };
 
+    this.artAssets = null;
     this.hud = new HudController(this);
     this.sync = new MapSync(params.roomCode, (ev, src) => this.handleSyncEvent(ev, src));
     this.hydrateSavedState();
@@ -112,7 +114,7 @@ class EntropiaMapApp {
 
   ensureRegionRenderer() {
     if (!this.regionRenderer) {
-      this.regionRenderer = new RegionRenderer(this.mistCanvas);
+      this.regionRenderer = new RegionRenderer(this.mistCanvas, this.artAssets);
     }
     return this.regionRenderer;
   }
@@ -129,6 +131,13 @@ class EntropiaMapApp {
       this.tabletopEngine = new TabletopEngine();
       this.state.characters = this.sync.loadCachedCharacters();
       if (this.state.characters.length) this.state.activeCharId = this.state.characters[0].id;
+
+      loadMapArtAssets((art) => {
+        this.artAssets = art;
+        if (this.continentRenderer?.applyPaintedArt) this.continentRenderer.applyPaintedArt(art);
+        if (this.regionRenderer?.applyPaintedArt) this.regionRenderer.applyPaintedArt(art);
+        if (this.tabletopEngine?.applyPaintedArt) this.tabletopEngine.applyPaintedArt(art);
+      });
 
       this.bindEvents();
       this.resize();

@@ -9,6 +9,7 @@
  */
 
 import { SeededNoise2D } from './noise.js';
+import { drawAtlasSprite } from './art_assets.js';
 
 export const VITRUVIA_STATS = [
   { id: 'health', name: "Здоров'я", icon: '♥' },
@@ -1491,8 +1492,26 @@ export class TabletopEngine {
   constructor() {
     this.customBgImg = null;
     this.customBgSrc = '';
+    this.artAssets = null;
     this.backdropCanvas = document.createElement('canvas');
     this.backdropKey = '';
+  }
+
+  applyPaintedArt(art) {
+    this.artAssets = art;
+    this.backdropKey = '';
+  }
+
+  getSurfacePattern(ctx, surfaceKey, ppm) {
+    const src = this.artAssets?.ttSurfaces?.[surfaceKey];
+    if (!src) return null;
+    const pat = ctx.createPattern(src, 'repeat');
+    if (pat && typeof DOMMatrix !== 'undefined' && typeof pat.setTransform === 'function') {
+      const targetWorldM = surfaceKey === 'water' ? 12 : 9;
+      const scale = Math.max(0.08, (targetWorldM * ppm) / 512);
+      pat.setTransform(new DOMMatrix().scale(scale, scale));
+    }
+    return pat;
   }
 
   setCustomBackground(dataUrl) {
@@ -1510,15 +1529,70 @@ export class TabletopEngine {
 
   ensureBackdrop(bp, floor, isNight) {
     const biome = floor.biome || bp.biome || 'forest';
-    const key = `${bp.title}|${floor.id}|${biome}|${isNight ? 'N' : 'D'}`;
+    const hasArt = !!this.artAssets?.ttSurfaces;
+    const key = `${bp.title}|${floor.id}|${biome}|${isNight ? 'N' : 'D'}|${hasArt ? 'A' : 'P'}`;
     if (this.backdropKey === key) return this.backdropCanvas;
     this.backdropKey = key;
 
-    const W = 384;
-    const H = Math.max(224, Math.round((W * bp.heightM) / bp.widthM));
+    const W = hasArt ? 512 : 384;
+    const H = Math.max(hasArt ? 320 : 224, Math.round((W * bp.heightM) / bp.widthM));
     this.backdropCanvas.width = W;
     this.backdropCanvas.height = H;
     const ctx = this.backdropCanvas.getContext('2d');
+
+    if (hasArt) {
+      const surf = this.artAssets.ttSurfaces;
+      let tile = surf.forest;
+      let tint = 'rgba(0,0,0,0)';
+      if (biome === 'cliff' || biome === 'crater') {
+        tile = surf.cliff;
+        tint = biome === 'crater' ? 'rgba(18, 34, 28, 0.24)' : 'rgba(12, 18, 22, 0.14)';
+      } else if (biome === 'water_chasm' || biome === 'ciel_moat' || biome === 'ocean_shore') {
+        tile = surf.water;
+        tint = 'rgba(6, 26, 38, 0.18)';
+      } else if (biome === 'underground' || biome === 'void') {
+        tile = surf.tech;
+        tint = biome === 'void' ? 'rgba(4, 10, 18, 0.72)' : 'rgba(8, 16, 24, 0.44)';
+      } else if (biome === 'mutation') {
+        tile = surf.forest;
+        tint = 'rgba(86, 18, 36, 0.28)';
+      }
+
+      const pat = ctx.createPattern(tile, 'repeat');
+      if (pat && typeof DOMMatrix !== 'undefined' && typeof pat.setTransform === 'function') {
+        const s = 0.56;
+        pat.setTransform(new DOMMatrix().scale(s, s));
+      }
+      ctx.fillStyle = pat || '#1a2e28';
+      ctx.fillRect(0, 0, W, H);
+
+      // Біомне тонування
+      if (tint !== 'rgba(0,0,0,0)') {
+        ctx.fillStyle = tint;
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (biome === 'mutation') {
+        const mg = ctx.createLinearGradient(0, 0, W, H);
+        mg.addColorStop(0, 'rgba(148, 28, 62, 0.34)');
+        mg.addColorStop(0.55, 'rgba(64, 20, 42, 0.08)');
+        mg.addColorStop(1, 'rgba(12, 34, 28, 0.12)');
+        ctx.fillStyle = mg;
+        ctx.fillRect(0, 0, W, H);
+      }
+      // Нічний світловий градієнт
+      if (isNight) {
+        ctx.fillStyle = 'rgba(6, 18, 34, 0.52)';
+        ctx.fillRect(0, 0, W, H);
+      }
+      // Мʼяка віньєтка для глибини VTT-дошки
+      const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.24, W * 0.5, H * 0.5, Math.hypot(W, H) * 0.56);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, isNight ? 'rgba(2, 6, 14, 0.62)' : 'rgba(4, 10, 12, 0.42)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+      return this.backdropCanvas;
+    }
+
     const img = ctx.createImageData(W, H);
     const d = img.data;
 
@@ -1692,6 +1766,23 @@ export class TabletopEngine {
   }
 
   drawFloorShapes(ctx, ox, oy, ppm, floor, isNight, timeSec) {
+    const techPat = this.getSurfacePattern(ctx, 'tech', ppm);
+    const waterPat = this.getSurfacePattern(ctx, 'water', ppm);
+    const fillArchitectural = (fillCol) => {
+      if (!techPat) {
+        ctx.fillStyle = fillCol;
+        ctx.fill();
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = techPat;
+      ctx.fill();
+      ctx.globalAlpha = isNight ? 0.56 : 0.44;
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.restore();
+    };
+
     for (const sh of floor.shapes || []) {
       if (sh.kind === 'path') {
         if (!sh.pts?.length) continue;
@@ -1717,20 +1808,29 @@ export class TabletopEngine {
         const r = sh.r * ppm;
         const wg = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
         if (isNight) {
-          wg.addColorStop(0, '#0e4c64');
-          wg.addColorStop(0.7, '#0a3346');
-          wg.addColorStop(1, '#105068');
+          wg.addColorStop(0, 'rgba(14, 76, 100, 0.65)');
+          wg.addColorStop(0.7, 'rgba(10, 51, 70, 0.72)');
+          wg.addColorStop(1, 'rgba(16, 80, 104, 0.85)');
         } else {
-          wg.addColorStop(0, '#1e6478');
-          wg.addColorStop(0.72, '#17485a');
-          wg.addColorStop(1, '#3c96ac');
+          wg.addColorStop(0, 'rgba(30, 100, 120, 0.35)');
+          wg.addColorStop(0.72, 'rgba(23, 72, 90, 0.42)');
+          wg.addColorStop(1, 'rgba(60, 150, 172, 0.65)');
         }
-        ctx.fillStyle = wg;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
+        if (waterPat) {
+          ctx.save();
+          ctx.fillStyle = waterPat;
+          ctx.fill();
+          ctx.fillStyle = wg;
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = wg;
+          ctx.fill();
+        }
         if (sh.foam) {
-          ctx.strokeStyle = isNight ? 'rgba(125,211,252,0.34)' : 'rgba(202,244,250,0.48)';
+          ctx.strokeStyle = isNight ? 'rgba(125,211,252,0.38)' : 'rgba(202,244,250,0.55)';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(cx, cy, r * (0.94 + 0.02 * Math.sin(timeSec * 1.8)), 0, Math.PI * 2);
@@ -1741,10 +1841,11 @@ export class TabletopEngine {
         const sy = oy + sh.y * ppm;
         const sw = sh.w * ppm;
         const shh = sh.h * ppm;
-        ctx.fillStyle = isNight ? '#1b2830' : '#4a565a';
+        ctx.beginPath();
+        ctx.rect(sx, sy, sw, shh);
+        fillArchitectural(isNight ? '#1b2830' : '#4a565a');
         ctx.strokeStyle = '#cbd5e1';
         ctx.lineWidth = 1.3;
-        ctx.fillRect(sx, sy, sw, shh);
         ctx.strokeRect(sx, sy, sw, shh);
         const steps = 6;
         ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
@@ -1765,8 +1866,9 @@ export class TabletopEngine {
           ctx.fillStyle = 'rgba(0,0,0,0.36)';
           ctx.fillRect(sx + 5, sy + 6, sw, shh);
         }
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fillRect(sx, sy, sw, shh);
+        ctx.beginPath();
+        ctx.rect(sx, sy, sw, shh);
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         if (sh.tileGrid) {
           ctx.beginPath();
           ctx.rect(sx, sy, sw, shh);
@@ -1791,8 +1893,7 @@ export class TabletopEngine {
         }
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         if (sh.stroke && sh.stroke !== 'none') {
           ctx.strokeStyle = sh.stroke;
           ctx.lineWidth = Math.max(1.2, (sh.lw || 0.4) * ppm);
@@ -1802,8 +1903,7 @@ export class TabletopEngine {
         ctx.beginPath();
         ctx.arc(ox + sh.cx * ppm, oy + sh.cy * ppm, sh.rOuter * ppm, 0, Math.PI * 2, false);
         ctx.arc(ox + sh.cx * ppm, oy + sh.cy * ppm, sh.rInner * ppm, 0, Math.PI * 2, true);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         ctx.strokeStyle = sh.stroke;
         ctx.lineWidth = Math.max(1.1, (sh.lw || 0.3) * ppm);
         if (sh.railing) ctx.setLineDash([6, 4]);
@@ -1831,8 +1931,7 @@ export class TabletopEngine {
           ctx.fill();
         }
         traceArc(0, 0);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         ctx.strokeStyle = sh.stroke || '#d4a853';
         ctx.lineWidth = Math.max(1.5, (sh.lw || 0.45) * ppm);
         if (sh.railing) ctx.setLineDash([6, 4]);
@@ -1856,8 +1955,7 @@ export class TabletopEngine {
           ctx.fill();
         }
         tracePoly(0, 0);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         if (sh.tileGrid) {
           tracePoly(0, 0);
           this.drawTileLinesClipped(ctx, ox, oy, ppm, 2);
@@ -1989,6 +2087,7 @@ export class TabletopEngine {
   }
 
   drawProps(ctx, ox, oy, ppm, floor, isNight, timeSec) {
+    const hasAtlas = !!this.artAssets?.structuresAtlas;
     for (const p of floor.props || []) {
       const px = ox + p.x * ppm;
       const py = oy + p.y * ppm;
@@ -1996,40 +2095,58 @@ export class TabletopEngine {
         const r = p.r * ppm;
         ctx.fillStyle = 'rgba(0,0,0,0.36)';
         ctx.beginPath();
-        ctx.arc(px + r * 0.25, py + r * 0.3, r * 1.02, 0, Math.PI * 2);
+        ctx.arc(px + r * 0.22, py + r * 0.26, r * 0.96, 0, Math.PI * 2);
         ctx.fill();
-        // 3-пелюсткова крона
-        for (const [dx, dy, sr, col] of [
-          [-0.22, -0.18, 0.72, isNight ? '#155447' : '#286e4d'],
-          [0.26, -0.1, 0.68, isNight ? '#124a40' : '#225e44'],
-          [0, 0.22, 0.74, isNight ? '#0e3c36' : '#1b4f3a'],
-        ]) {
-          ctx.fillStyle = col;
+        if (hasAtlas) {
+          const sz = r * 2.55;
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(((p.x * 1.37 + p.y * 0.91) % 6.283));
+          drawAtlasSprite(ctx, this.artAssets, 'vtt_tree', isNight, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        } else {
+          // 3-пелюсткова крона
+          for (const [dx, dy, sr, col] of [
+            [-0.22, -0.18, 0.72, isNight ? '#155447' : '#286e4d'],
+            [0.26, -0.1, 0.68, isNight ? '#124a40' : '#225e44'],
+            [0, 0.22, 0.74, isNight ? '#0e3c36' : '#1b4f3a'],
+          ]) {
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.arc(px + dx * r, py + dy * r, sr * r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = isNight ? '#217c69' : '#3d9868';
           ctx.beginPath();
-          ctx.arc(px + dx * r, py + dy * r, sr * r, 0, Math.PI * 2);
+          ctx.arc(px - r * 0.16, py - r * 0.18, r * 0.45, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.fillStyle = isNight ? '#217c69' : '#3d9868';
-        ctx.beginPath();
-        ctx.arc(px - r * 0.16, py - r * 0.18, r * 0.45, 0, Math.PI * 2);
-        ctx.fill();
       } else if (p.kind === 'mushroom_giant') {
         const r = p.r * ppm;
         ctx.fillStyle = 'rgba(0,0,0,0.38)';
         ctx.beginPath();
-        ctx.arc(px + r * 0.2, py + r * 0.24, r, 0, Math.PI * 2);
+        ctx.arc(px + r * 0.18, py + r * 0.22, r * 0.96, 0, Math.PI * 2);
         ctx.fill();
-        const mg = ctx.createRadialGradient(px - r * 0.2, py - r * 0.2, r * 0.1, px, py, r);
-        mg.addColorStop(0, isNight ? '#99f6e4' : '#a7f3d0');
-        mg.addColorStop(0.65, isNight ? '#2ea8a4' : '#409890');
-        mg.addColorStop(1, '#1a4c56');
-        ctx.fillStyle = mg;
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(204, 251, 241, 0.5)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
+        if (hasAtlas) {
+          const sz = r * 2.55;
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(((p.x * 2.13 - p.y * 0.77) % 6.283));
+          drawAtlasSprite(ctx, this.artAssets, 'vtt_mushroom', isNight, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        } else {
+          const mg = ctx.createRadialGradient(px - r * 0.2, py - r * 0.2, r * 0.1, px, py, r);
+          mg.addColorStop(0, isNight ? '#99f6e4' : '#a7f3d0');
+          mg.addColorStop(0.65, isNight ? '#2ea8a4' : '#409890');
+          mg.addColorStop(1, '#1a4c56');
+          ctx.fillStyle = mg;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(204, 251, 241, 0.5)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
       } else if (p.kind === 'crystal_cluster') {
         const r = p.r * ppm;
         const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.0 + p.x);
