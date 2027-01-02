@@ -1,8 +1,16 @@
 /**
  * ЕНТРОПІЯ — Канонічні дані Континенту «Ковчег Вавилонії» (9 секторів)
  * Природні географічні сектори навколо Центрального Бар'єра Сіель (Сектор 0).
+ * Маркери Сектора I проєктуються 1:1 із SECTOR1_STRUCTURES через regionKmToContinent.
  * Сектор VIII перейменовано на «Іскажоні Джунглі».
  */
+
+import { regionKmToContinent } from '../engine/ark_geography.js';
+
+function s1Pt(rx, ry) {
+  const p = regionKmToContinent(rx, ry);
+  return { x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)) };
+}
 
 export const SECTORS = [
   {
@@ -30,10 +38,10 @@ export const SECTORS = [
     name: 'Карантинні Сади',
     shortName: 'Карантинні Сади',
     subtitle: 'Зарослі оранжереї та неземні ліси',
-    baseAngleDeg: -90, // North
+    baseAngleDeg: -90, // North (-109..-71)
     accent: '#34d399',
-    biomeColor: [44, 108, 86],
-    biomeHigh: [96, 158, 118],
+    biomeColor: [42, 106, 84],
+    biomeHigh: [96, 158, 116],
     biomeNight: [14, 42, 40],
     defaultUnlocked: true,
     hasRegionMap: true,
@@ -48,18 +56,18 @@ export const SECTORS = [
     numeral: 'II',
     name: 'Іржаві Пустки',
     shortName: 'Іржаві Пустки',
-    subtitle: 'Механічний некрополь і шлакові плато',
-    baseAngleDeg: -45, // NE
+    subtitle: 'Механічний некрополь і шлакові пустелі',
+    baseAngleDeg: -44.5, // NE (-71..-18)
     accent: '#c9885b',
-    biomeColor: [112, 74, 52],
-    biomeHigh: [158, 112, 76],
-    biomeNight: [34, 24, 20],
+    biomeColor: [122, 82, 54],
+    biomeHigh: [176, 128, 86],
+    biomeNight: [36, 26, 20],
     defaultUnlocked: false,
     hasRegionMap: false,
     archangel: 'Архангел II',
     hazard: 'Висока',
     description:
-      'Інженерний контур Ковчега, що давно зупинився. Огорожі з окисленого титану, сухі балки гігантських маніпуляторів та пил, просочений статикою.',
+      'Інженерний контур Ковчега, що давно зупинився. Огорожі з окисленого титану, широкі дюни іржавого піску, сухі балки гігантських маніпуляторів та пил, просочений статикою.',
     ruinCount: 5,
   },
   {
@@ -68,7 +76,7 @@ export const SECTORS = [
     name: 'Кристалічні Солончаки',
     shortName: 'Солончаки',
     subtitle: 'Акустичний резонатор і дзеркальні пустелі',
-    baseAngleDeg: 0, // East
+    baseAngleDeg: 3.5, // East (-18..25)
     accent: '#7dd3fc',
     biomeColor: [148, 168, 178],
     biomeHigh: [212, 226, 232],
@@ -87,7 +95,7 @@ export const SECTORS = [
     name: 'Затока Застиглого Припливу',
     shortName: 'Застиглий Приплив',
     subtitle: 'Гідросферні доки та затоплені тераси',
-    baseAngleDeg: 45, // SE
+    baseAngleDeg: 47, // SE (25..69)
     accent: '#38bdf8',
     biomeColor: [42, 92, 118],
     biomeHigh: [84, 138, 158],
@@ -106,7 +114,7 @@ export const SECTORS = [
     name: 'Примарний Мегаполіс',
     shortName: 'Примарний Мегаполіс',
     subtitle: 'Порожні квартали та відлуння мережі',
-    baseAngleDeg: 90, // South
+    baseAngleDeg: 91, // South (69..113)
     accent: '#a8b5c7',
     biomeColor: [74, 84, 98],
     biomeHigh: [128, 138, 152],
@@ -125,7 +133,7 @@ export const SECTORS = [
     name: 'Грозові Топи',
     shortName: 'Грозові Топи',
     subtitle: 'Торфʼяні озера та індукційні шторми',
-    baseAngleDeg: 135, // SW
+    baseAngleDeg: 135.5, // SW (113..158)
     accent: '#5ea3b5',
     biomeColor: [52, 78, 76],
     biomeHigh: [94, 118, 110],
@@ -144,7 +152,7 @@ export const SECTORS = [
     name: 'Ліс Великих Дерев',
     shortName: 'Великі Дерева',
     subtitle: 'Багатовікові велетні й піднебесні містки',
-    baseAngleDeg: 180, // West
+    baseAngleDeg: -179.5, // West (158..203)
     accent: '#68b074',
     biomeColor: [38, 86, 56],
     biomeHigh: [82, 132, 86],
@@ -163,7 +171,7 @@ export const SECTORS = [
     name: 'Іскажоні Джунглі',
     shortName: 'Іскажоні Джунглі',
     subtitle: 'Аномальна біосфера та розломи форми',
-    baseAngleDeg: -135, // NW
+    baseAngleDeg: -133, // NW (-157..-109)
     accent: '#d96c5a',
     biomeColor: [84, 62, 68],
     biomeHigh: [138, 88, 92],
@@ -189,10 +197,10 @@ export const CONTINENT_DEFAULT_MARKERS = [
     notes: 'Центральне ядро Ковчега Вавилонії. Ізольоване барʼєром та внутрішнім кільцевим каналом.',
     gmOnly: false,
   },
+  // === СЕКТОР I — 1:1 із SECTOR1_STRUCTURES ===
   {
     id: 'c_beacon_1',
-    x: -0.02,
-    y: -0.62,
+    ...s1Pt(-1.4, -17.2),
     sectorId: 1,
     category: 'beacon',
     title: 'Маяк I — РАФАЇЛЬ',
@@ -201,8 +209,7 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_metro_start',
-    x: 0.03,
-    y: -0.44,
+    ...s1Pt(4.6, 15.8),
     sectorId: 1,
     category: 'metro',
     title: 'Вагон Метро (Точка Початку)',
@@ -211,8 +218,7 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_eden_alpha',
-    x: -0.06,
-    y: -0.37,
+    ...s1Pt(-1.8, 1.4),
     sectorId: 1,
     category: 'biodome',
     title: 'Мега-Біокупол «Едем-Альфа»',
@@ -221,8 +227,7 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_ruin_s1_global_a',
-    x: -0.21,
-    y: -0.51,
+    ...s1Pt(-13.4, -10.2),
     sectorId: 1,
     category: 'ruin_major',
     title: 'Орбітальне Кільце «Геліос-04»',
@@ -231,8 +236,7 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_ruin_s1_global_b',
-    x: 0.16,
-    y: -0.55,
+    ...s1Pt(13.6, -11.8),
     sectorId: 1,
     category: 'ruin_major',
     title: 'Затоплені Шпилі Гео-Котельні',
@@ -240,9 +244,19 @@ export const CONTINENT_DEFAULT_MARKERS = [
     gmOnly: false,
   },
   {
+    id: 'c_gm_breach',
+    ...s1Pt(-7.4, 20.6),
+    sectorId: 1,
+    category: 'anomaly',
+    title: 'Тріщина Карантинного Периметра',
+    notes: 'Прихована нотатка ГМ: старі шлюзи пропускають багряні спори викривлення з Іскажоних Джунглів.',
+    gmOnly: true,
+  },
+  // === МАЯКИ СЕКТОРІВ II–VIII (надійно на суші, з авто-привʼязкою у ContinentRenderer) ===
+  {
     id: 'c_beacon_2',
-    x: 0.46,
-    y: -0.44,
+    x: 0.44,
+    y: -0.43,
     sectorId: 2,
     category: 'beacon',
     title: 'Маяк II',
@@ -251,8 +265,8 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_beacon_3',
-    x: 0.64,
-    y: 0.03,
+    x: 0.56,
+    y: 0.04,
     sectorId: 3,
     category: 'beacon',
     title: 'Маяк III — УРІЇЛ',
@@ -261,8 +275,8 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_beacon_4',
-    x: 0.44,
-    y: 0.47,
+    x: 0.39,
+    y: 0.42,
     sectorId: 4,
     category: 'beacon',
     title: 'Маяк IV',
@@ -272,7 +286,7 @@ export const CONTINENT_DEFAULT_MARKERS = [
   {
     id: 'c_beacon_5',
     x: -0.02,
-    y: 0.66,
+    y: 0.56,
     sectorId: 5,
     category: 'beacon',
     title: 'Маяк V',
@@ -281,8 +295,8 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_beacon_6',
-    x: -0.47,
-    y: 0.45,
+    x: -0.43,
+    y: 0.43,
     sectorId: 6,
     category: 'beacon',
     title: 'Маяк VI',
@@ -291,8 +305,8 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_beacon_7',
-    x: -0.66,
-    y: -0.02,
+    x: -0.56,
+    y: 0.0,
     sectorId: 7,
     category: 'beacon',
     title: 'Маяк VII',
@@ -301,40 +315,30 @@ export const CONTINENT_DEFAULT_MARKERS = [
   },
   {
     id: 'c_beacon_8',
-    x: -0.44,
-    y: -0.46,
+    x: -0.41,
+    y: -0.44,
     sectorId: 8,
     category: 'beacon',
     title: 'Маяк VIII',
     notes: 'Стабілізатор реальності Сектора VIII (Іскажоні Джунглі).',
     gmOnly: false,
   },
-  {
-    id: 'c_gm_breach',
-    x: -0.27,
-    y: -0.36,
-    sectorId: 1,
-    category: 'anomaly',
-    title: 'Секретний розлом до Іскажоних Джунглів',
-    notes: 'Прихована нотатка ГМ: старі шлюзи пропускають спори викривлення щоночі.',
-    gmOnly: true,
-  },
 ];
 
 // Глобальні силуети руїн Предтеч на континенті (декоративно-лорні маркери в стилі Horizon)
 export const CONTINENT_RUIN_SILHOUETTES = [
-  { x: 0.34, y: -0.28, sectorId: 2, size: 'major', angle: 0.4, label: 'Ребра Верфі-2' },
-  { x: 0.56, y: -0.22, sectorId: 2, size: 'minor', angle: 1.1 },
-  { x: 0.48, y: 0.08, sectorId: 3, size: 'major', angle: -0.3, label: 'Камертонний Кільце-Шпиль' },
-  { x: 0.35, y: 0.25, sectorId: 4, size: 'major', angle: 0.9, label: 'Ворота Доку IV' },
-  { x: 0.54, y: 0.32, sectorId: 4, size: 'minor', angle: 2.1 },
-  { x: 0.14, y: 0.49, sectorId: 5, size: 'major', angle: 0.15, label: 'Зруйнована Естакада' },
-  { x: -0.18, y: 0.52, sectorId: 5, size: 'minor', angle: -0.7 },
-  { x: -0.35, y: 0.34, sectorId: 6, size: 'major', angle: 0.65, label: 'Громова Башта' },
-  { x: -0.51, y: 0.12, sectorId: 7, size: 'major', angle: -0.5, label: 'Станція Корони' },
-  { x: -0.36, y: -0.12, sectorId: 7, size: 'minor', angle: 1.4 },
-  { x: -0.34, y: -0.38, sectorId: 8, size: 'major', angle: 0.25, label: 'Розщеплена Піраміда' },
-  { x: -0.55, y: -0.30, sectorId: 8, size: 'minor', angle: -1.1 },
+  { x: 0.31, y: -0.26, sectorId: 2, size: 'major', angle: 0.4, label: 'Ребра Верфі-2' },
+  { x: 0.54, y: -0.24, sectorId: 2, size: 'minor', angle: 1.1 },
+  { x: 0.46, y: 0.08, sectorId: 3, size: 'major', angle: -0.3, label: 'Камертонний Кільце-Шпиль' },
+  { x: 0.32, y: 0.27, sectorId: 4, size: 'major', angle: 0.9, label: 'Ворота Доку IV' },
+  { x: 0.49, y: 0.33, sectorId: 4, size: 'minor', angle: 2.1 },
+  { x: 0.11, y: 0.47, sectorId: 5, size: 'major', angle: 0.15, label: 'Зруйнована Естакада' },
+  { x: -0.14, y: 0.48, sectorId: 5, size: 'minor', angle: -0.7 },
+  { x: -0.33, y: 0.31, sectorId: 6, size: 'major', angle: 0.65, label: 'Громова Башта' },
+  { x: -0.46, y: 0.10, sectorId: 7, size: 'major', angle: -0.5, label: 'Станція Корони' },
+  { x: -0.42, y: -0.10, sectorId: 7, size: 'minor', angle: 1.4 },
+  { x: -0.33, y: -0.34, sectorId: 8, size: 'major', angle: 0.25, label: 'Розщеплена Піраміда' },
+  { x: -0.52, y: -0.28, sectorId: 8, size: 'minor', angle: -1.1 },
 ];
 
 export const MARKER_CATEGORIES = {

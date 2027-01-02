@@ -7,7 +7,7 @@
  */
 
 import { SECTORS, CONTINENT_DEFAULT_MARKERS } from './data/world_lore.js';
-import { SECTOR1_SUBZONES, SECTOR1_STRUCTURES } from './data/sector1_gardens.js';
+import { SECTOR1_CONFIG, SECTOR1_SUBZONES, SECTOR1_STRUCTURES } from './data/sector1_gardens.js';
 import { createMistTextureCanvas, clamp } from './engine/noise.js';
 import { ContinentRenderer } from './engine/continent_renderer.js';
 import { RegionRenderer } from './engine/region_renderer.js';
@@ -62,9 +62,10 @@ class EntropiaMapApp {
       unlockedSubzones: defaultSubzones,
       continentMarkers: structuredClone(CONTINENT_DEFAULT_MARKERS),
       regionMarkers: [],
-      partyPos: { x: 4.4, y: 10.6, label: 'Загін Дослідників' },
+      partyPos: { x: 4.6, y: 15.8, label: 'Загін Дослідників' },
       routePoints: [],
       hoveredSectorId: null,
+      hoveredStructureId: null,
       regionFilter: 'all',
       selected: null,
       pings: [],
@@ -124,6 +125,7 @@ class EntropiaMapApp {
       bootText.textContent = 'Генерація хмарної димки та берегової лінії...';
       this.mistCanvas = createMistTextureCanvas(256, 4201);
       this.continentRenderer = new ContinentRenderer(this.mistCanvas);
+      this.continentRenderer.ensureMarkersOnLand(this.state.continentMarkers);
       this.tabletopEngine = new TabletopEngine();
       this.state.characters = this.sync.loadCachedCharacters();
       if (this.state.characters.length) this.state.activeCharId = this.state.characters[0].id;
@@ -146,15 +148,25 @@ class EntropiaMapApp {
     if (!saved || typeof saved !== 'object') return;
     if (saved.unlockedSectors) Object.assign(this.state.unlockedSectors, saved.unlockedSectors);
     if (saved.unlockedSubzones) Object.assign(this.state.unlockedSubzones, saved.unlockedSubzones);
-    if (Array.isArray(saved.continentMarkers)) this.state.continentMarkers = saved.continentMarkers;
-    if (Array.isArray(saved.regionMarkers)) this.state.regionMarkers = saved.regionMarkers;
-    if (saved.partyPos) this.state.partyPos = saved.partyPos;
     if (saved.lighting) this.state.lighting = saved.lighting;
+    if (Array.isArray(saved.regionMarkers)) this.state.regionMarkers = saved.regionMarkers;
+
+    // Міграція на єдину геометрію v2.2: зберігаємо користувацькі мітки mk_*, оновлюємо вбудовані маяки/координати
+    if ((saved.version || 2) < 22) {
+      const customCont = Array.isArray(saved.continentMarkers)
+        ? saved.continentMarkers.filter((m) => String(m?.id || '').startsWith('mk_'))
+        : [];
+      this.state.continentMarkers = [...structuredClone(CONTINENT_DEFAULT_MARKERS), ...customCont];
+      this.state.partyPos = { x: 4.6, y: 15.8, label: 'Загін Дослідників' };
+    } else {
+      if (Array.isArray(saved.continentMarkers)) this.state.continentMarkers = saved.continentMarkers;
+      if (saved.partyPos) this.state.partyPos = saved.partyPos;
+    }
   }
 
   getSerializableState() {
     return {
-      version: 2,
+      version: 22,
       updatedAt: Date.now(),
       lighting: this.state.lighting,
       unlockedSectors: this.state.unlockedSectors,
@@ -315,7 +327,7 @@ class EntropiaMapApp {
     this.state.tool = 'pan';
     this.hud.renderAll();
     this.hud.updateScaleBar(this.viewW, this.viewH);
-    this.hud.toast('Сектор I: Карантинні Сади (48×42 км)');
+    this.hud.toast('Сектор I: Карантинні Сади (50×66 км)');
   }
 
   focusRegionPoint(x, y, zoom = 1.6) {
@@ -681,7 +693,7 @@ class EntropiaMapApp {
     SECTOR1_SUBZONES.forEach((sz) => { this.state.unlockedSubzones[sz.id] = !!sz.defaultUnlocked; });
     this.state.continentMarkers = structuredClone(CONTINENT_DEFAULT_MARKERS);
     this.state.regionMarkers = [];
-    this.state.partyPos = { x: 4.4, y: 10.6, label: 'Загін Дослідників' };
+    this.state.partyPos = { x: 4.6, y: 15.8, label: 'Загін Дослідників' };
     this.persistAndBroadcast();
     this.hud.renderAll();
     this.hud.toast('Карту скинуто до базового стану.');
@@ -805,11 +817,19 @@ class EntropiaMapApp {
     const sy = e.clientY - rect.top;
     const cam = this.getActiveCamera();
 
-    // Підсвітка сектора під курсором на карті континенту
+    // Підсвітка сектора або структури під курсором
     if (!this.drag.active && this.state.tier === 'continent') {
       const w = this.continentRenderer.screenToWorld(sx, sy, this.viewW, this.viewH, cam);
       this.state.hoveredSectorId = this.continentRenderer.getSectorAtWorld(w.x, w.y);
+      this.state.hoveredStructureId = null;
       this.canvas.classList.toggle('is-pointer', this.state.hoveredSectorId !== null && this.state.tool === 'pan');
+      return;
+    }
+    if (!this.drag.active && this.state.tier === 'region' && this.regionRenderer) {
+      const w = this.regionRenderer.screenToWorld(sx, sy, this.viewW, this.viewH, cam);
+      const hit = this.regionRenderer.hitTest(w.x, w.y, this.viewW, this.viewH, cam, this.state);
+      this.state.hoveredStructureId = hit?.type === 'structure' ? hit.id : null;
+      this.canvas.classList.toggle('is-pointer', hit !== null && this.state.tool === 'pan');
       return;
     }
 
@@ -851,8 +871,8 @@ class EntropiaMapApp {
         cam.ty = clamp(this.drag.startCamY - dy / baseR, -1.1, 1.1);
       } else if (this.state.tier === 'region') {
         const ppk = this.regionRenderer.getPxPerKm(this.viewW, this.viewH, cam);
-        cam.tx = clamp(this.drag.startCamX - dx / ppk, -24, 24);
-        cam.ty = clamp(this.drag.startCamY - dy / ppk, -21, 21);
+        cam.tx = clamp(this.drag.startCamX - dx / ppk, -SECTOR1_CONFIG.halfW, SECTOR1_CONFIG.halfW);
+        cam.ty = clamp(this.drag.startCamY - dy / ppk, -SECTOR1_CONFIG.halfH, SECTOR1_CONFIG.halfH);
       } else if (this.state.tier === 'tabletop') {
         const bp = this.state.tabletop.blueprint;
         const ppm = this.tabletopEngine.getPxPerMeter(this.viewW, this.viewH, cam, bp);

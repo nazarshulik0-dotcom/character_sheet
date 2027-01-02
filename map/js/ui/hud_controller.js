@@ -124,11 +124,14 @@ export class HudController {
     }
     el.hidden = false;
     const cur = st.regionFilter || 'all';
+    const bioCount = SECTOR1_STRUCTURES.filter((s) => s.kind === 'biodome_mega' || s.kind === 'biodome_medium').length;
+    const ruinCount = SECTOR1_STRUCTURES.filter((s) => s.kind === 'ruin_major' || s.kind === 'ruin_minor').length;
+    const storyCount = SECTOR1_STRUCTURES.length - bioCount - ruinCount;
     const items = [
       { id: 'all', label: 'Всі', dot: '#ebe6da' },
-      { id: 'biodome', label: 'Куполи (8)', dot: '#34d399' },
-      { id: 'ruin', label: 'Руїни (6)', dot: '#e5c074' },
-      { id: 'story', label: 'Сюжет', dot: '#7dd3fc' },
+      { id: 'biodome', label: `Куполи (${bioCount})`, dot: '#34d399' },
+      { id: 'ruin', label: `Руїни (${ruinCount})`, dot: '#e5c074' },
+      { id: 'story', label: `Локації (${storyCount})`, dot: '#7dd3fc' },
     ];
     el.innerHTML = items
       .map(
@@ -390,8 +393,8 @@ export class HudController {
           if (sz) this.app.focusRegionPoint(sz.center.x, sz.center.y, 1.35);
         });
       });
-      body.querySelector('#gmJumpEden').addEventListener('click', () => this.app.focusRegionPoint(0, 1.4, 2.2));
-      body.querySelector('#gmJumpHelios').addEventListener('click', () => this.app.focusRegionPoint(-14.8, -8.6, 2.1));
+      body.querySelector('#gmJumpEden').addEventListener('click', () => this.app.focusRegionPoint(-1.8, 1.4, 2.2));
+      body.querySelector('#gmJumpHelios').addEventListener('click', () => this.app.focusRegionPoint(-13.4, -10.2, 2.1));
     } else if (st.gmTab === 'markers') {
       const catOptions = Object.entries(MARKER_CATEGORIES)
         .map(([k, v]) => `<option value="${k}" ${st.markerDraft.category === k ? 'selected' : ''}>${v.glyph} ${esc(v.label)}</option>`)
@@ -515,17 +518,24 @@ export class HudController {
           <button type="button" class="panel-btn" id="ttLockAllRooms">Сховати в туман</button>
         </div>
         <div class="section-label">Зони / кімнати (${rooms.length})</div>
-        ${rooms.map((rm) => `
+        ${rooms.map((rm) => {
+          const sizeLbl = rm.circle
+            ? `Ø ${Math.round(rm.circle.r * 2)} м`
+            : rm.poly?.length
+              ? `Контур (${rm.poly.length} т.)`
+              : `${Math.round(rm.w || 0)}×${Math.round(rm.h || 0)} м`;
+          return `
           <div class="list-item">
             <div class="list-item-main">
               <div class="list-item-title">${esc(rm.name)}</div>
-              <div class="list-item-sub">${Math.round(rm.w)}×${Math.round(rm.h)} м</div>
+              <div class="list-item-sub">${sizeLbl}</div>
             </div>
             <button type="button" class="toggle-chip ${rm.unlocked ? 'is-open' : 'is-mist'}" data-toggle-room="${rm.id}">
               ${rm.unlocked ? 'Видно' : 'Туман'}
             </button>
           </div>
-        `).join('')}
+        `;
+        }).join('')}
       `;
       body.querySelector('#ttOpenAllRooms').addEventListener('click', () => this.app.setAllTabletopRooms(true));
       body.querySelector('#ttLockAllRooms').addEventListener('click', () => this.app.setAllTabletopRooms(false));
@@ -601,7 +611,7 @@ export class HudController {
           <div class="meta-box"><div class="meta-box-k">Древні руїни</div><div class="meta-box-v">${sec.ruinCount}</div></div>
           <div class="meta-box"><div class="meta-box-k">Статус</div><div class="meta-box-v">${open ? 'Відкрито' : 'У димці'}</div></div>
         </div>
-        ${sec.hasRegionMap && (open || isGM) ? `<button type="button" class="panel-btn is-jade" id="insEnterRegion">↳ Увійти в регіон (48×42 км)</button>` : ''}
+        ${sec.hasRegionMap && (open || isGM) ? `<button type="button" class="panel-btn is-jade" id="insEnterRegion">↳ Увійти в регіон (50×66 км)</button>` : ''}
         ${isGM ? `<button type="button" class="panel-btn" id="insToggleSecMist">${open ? 'Сховати у димку' : 'Розвіяти димку сектора'}</button>` : ''}
       `;
       this.el.inspectorBody.querySelector('#insEnterRegion')?.addEventListener('click', () => this.app.enterRegion(sec.id));

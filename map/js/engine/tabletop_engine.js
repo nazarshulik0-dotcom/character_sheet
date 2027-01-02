@@ -1,12 +1,14 @@
 /**
- * ЕНТРОПІЯ — Єдиний Тактичний Стіл VTT (Рівень 3, v2.1)
- *  - Багаторівневі архітектурні Blueprint-и (2–4 яруси/поверхи на великі споруди).
- *  - Деталізовані елементи: подвійні стіни, шлюзи, ⇅ ліфти/сходи, перила містків, підписи зон.
- *  - Ефект висоти (ghostBelow) на верхніх поверхах та містках крон.
- *  - Вільне перетягування дружніх фішок гравцем із живою лінійкою переміщення.
- *  - Перемикач сітки: Квадратна / Гексагональна / Без сітки + власна battlemap-підкладка.
+ * ЕНТРОПІЯ — Єдиний Тактичний Стіл VTT (Рівень 3, v2.2)
+ *  - 17 унікальних багаторівневих Blueprint-ів, 1:1 узгоджених із силуетами всіх 23 споруд на карті регіону.
+ *  - Нові архітектурні примітиви: poly (із сіткою плитки та тінню), arc_ring (розірвані арки), water, stairs, path.
+ *  - Кешована процедурна підкладка середовища (ліс, кратер, скелі, узбережжя, метал) замість пласких квадратів.
+ *  - Полігональний і круговий туман кімнат (ідеально повторює форму круглих куполів і шестигранників).
+ *  - Розширені обʼєкти: beacon_core, mushroom_giant, crystal_cluster, automaton, stela_obelisk, root_mass, rubble, holo_table, bench.
  *  - Канонічний 2D-рушій кристалічних кубиків «Вітрувій» (1× +2, 2× +1, 3× 0).
  */
+
+import { SeededNoise2D } from './noise.js';
 
 export const VITRUVIA_STATS = [
   { id: 'health', name: "Здоров'я", icon: '♥' },
@@ -17,7 +19,7 @@ export const VITRUVIA_STATS = [
   { id: 'social', name: 'Спілкування', icon: '◎' },
 ];
 
-const DIE_FACES = [
+const TT_DIE_FACES = [
   { points: 2, mode: 'full' },
   { points: 1, mode: 'half' },
   { points: 1, mode: 'half' },
@@ -25,6 +27,27 @@ const DIE_FACES = [
   { points: 0, mode: 'empty' },
   { points: 0, mode: 'empty' },
 ];
+
+const TT_BACKDROP_NOISE = new SeededNoise2D(9923);
+
+function ttHexPts(cx, cy, r, rot = -Math.PI / 6) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const a = rot + (i * Math.PI) / 3;
+    pts.push([Number((cx + Math.cos(a) * r).toFixed(2)), Number((cy + Math.sin(a) * r).toFixed(2))]);
+  }
+  return pts;
+}
+
+function ttStarPts(cx, cy, rOut, rIn, points = 8, rot = -Math.PI / 2) {
+  const pts = [];
+  for (let i = 0; i < points * 2; i++) {
+    const a = rot + (i * Math.PI) / points;
+    const rad = i % 2 === 0 ? rOut : rIn;
+    pts.push([Number((cx + Math.cos(a) * rad).toFixed(2)), Number((cy + Math.sin(a) * rad).toFixed(2))]);
+  }
+  return pts;
+}
 
 export function computeVitruviaPool(char, statId, extraMod = 0) {
   const base = Number(char?.stats?.[statId] ?? 2);
@@ -48,11 +71,11 @@ export function rollVitruviaDice(pool, flatBonus = 0) {
     if (window.crypto?.getRandomValues) {
       const buf = new Uint32Array(1);
       window.crypto.getRandomValues(buf);
-      idx = buf[0] % DIE_FACES.length;
+      idx = buf[0] % TT_DIE_FACES.length;
     } else {
-      idx = Math.floor(Math.random() * DIE_FACES.length);
+      idx = Math.floor(Math.random() * TT_DIE_FACES.length);
     }
-    const f = DIE_FACES[idx];
+    const f = TT_DIE_FACES[idx];
     dice.push({ points: f.points, mode: f.mode });
     sum += f.points;
     if (f.points === 2) crits += 1;
@@ -87,708 +110,1375 @@ export function getActiveFloor(bp, activeFloorId) {
 }
 
 /**
- * Генерує багаторівневий архітектурний план (Blueprint) у метрах відповідно до споруди на карті.
- * Поверхи відсортовані зверху вниз (найвищий ярус перший у списку).
+ * Генерує багаторівневий Blueprint у метрах відповідно до точного силуету споруди на карті регіону.
  */
 export function buildStructureBlueprint(structure) {
   const type = structure?.blueprintType || 'forest_glade';
+  const variant = structure?.domeVariant || 'standard';
   const title = structure?.title || 'Тактична сцена';
 
+  // === 1. МЕГА-БІОКУПОЛ «ЕДЕМ-АЛЬФА» (4 яруси, 4 шлюзові вежі, кільцевий канал, пролом корінням) ===
   if (type === 'biodome_mega') {
     return {
       title,
       archetype: 'Мега-Біокупол (4 яруси)',
-      widthM: 56,
-      heightM: 56,
+      biome: 'forest',
+      widthM: 60,
+      heightM: 60,
       cellSizeM: 2,
       defaultGrid: 'hex',
       defaultFloorId: 'f1',
-      spawnPoints: [
-        { x: 25.5, y: 49.5 },
-        { x: 28, y: 50 },
-        { x: 30.5, y: 49.5 },
-        { x: 28, y: 47.5 },
-      ],
+      spawnPoints: [{ x: 27.5, y: 53.5 }, { x: 30, y: 54 }, { x: 32.5, y: 53.5 }, { x: 30, y: 51.5 }],
       floors: [
         {
           id: 'f3',
           levelLabel: 'Ярус 3',
           elevationM: '+48 м',
           name: 'Обсерваторія Клімат-Ядра',
+          biome: 'void',
           ghostBelow: true,
           rooms: [
-            { id: 'f3_core', name: 'Зенітне Клімат-Ядро', x: 16, y: 16, w: 24, h: 24, unlocked: true },
-            { id: 'f3_vents', name: 'Сонячні Жалюзі (ПН/ПД)', x: 20, y: 4, w: 16, h: 12, unlocked: false },
+            { id: 'f3_core', name: 'Зенітне Клімат-Ядро', circle: { cx: 30, cy: 30, r: 12.6 }, unlocked: true },
+            { id: 'f3_vents', name: 'Північні Жалюзі', x: 22, y: 5, w: 16, h: 12, unlocked: false },
           ],
           shapes: [
-            { kind: 'circle', cx: 28, cy: 28, r: 12.5, fillDay: 'rgba(30,52,58,0.92)', fillNight: 'rgba(11,24,32,0.94)', stroke: '#d4a853', lw: 0.7 },
-            { kind: 'ring', cx: 28, cy: 28, rOuter: 18.5, rInner: 15.2, fillDay: 'rgba(42,60,64,0.88)', fillNight: 'rgba(18,28,36,0.9)', stroke: '#67e8f9', lw: 0.35, railing: true },
-            { kind: 'rect', x: 26, y: 9.5, w: 4, h: 6.5, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.3, railing: true },
-            { kind: 'rect', x: 26, y: 40, w: 4, h: 6.5, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.3, railing: true },
-            { kind: 'rect', x: 9.5, y: 26, w: 6.5, h: 4, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.3, railing: true },
-            { kind: 'rect', x: 40, y: 26, w: 6.5, h: 4, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.3, railing: true },
-            { kind: 'circle', cx: 28, cy: 28, r: 4.5, fillDay: '#1e5062', fillNight: '#0e4258', stroke: '#67e8f9', lw: 0.5 },
+            { kind: 'ring', cx: 30, cy: 30, rOuter: 19.5, rInner: 16.0, fillDay: '#354b52', fillNight: '#16252e', stroke: '#67e8f9', lw: 0.32, railing: true },
+            { kind: 'rect', x: 27.8, y: 9.5, w: 4.4, h: 7.5, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.28, railing: true },
+            { kind: 'rect', x: 27.8, y: 43, w: 4.4, h: 7.5, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.28, railing: true },
+            { kind: 'rect', x: 9.5, y: 27.8, w: 7.5, h: 4.4, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.28, railing: true },
+            { kind: 'rect', x: 43, y: 27.8, w: 7.5, h: 4.4, fillDay: '#35484e', fillNight: '#17262e', stroke: '#93c5fd', lw: 0.28, railing: true },
+            { kind: 'circle', cx: 30, cy: 30, r: 12.6, fillDay: '#27424a', fillNight: '#10222c', stroke: '#d4a853', lw: 0.65, shadow: true },
+            { kind: 'water', cx: 30, cy: 30, r: 4.4, foam: true },
           ],
-          walls: [
-            { x1: 15.5, y1: 15.5, x2: 15.5, y2: 15.5 },
-          ],
-          doors: [
-            { x: 28, y: 15.6, w: 3.2, horiz: true, label: 'МІСТ ПН' },
-            { x: 28, y: 40.4, w: 3.2, horiz: true, label: 'МІСТ ПД' },
-          ],
-          lifts: [{ x: 28, y: 21.2, r: 1.9, label: '⇅ ЛІФТ' }],
+          walls: [],
+          doors: [{ x: 30, y: 17.4, w: 3.4, horiz: true, label: 'МІСТ ПН' }, { x: 30, y: 42.6, w: 3.4, horiz: true, label: 'МІСТ ПД' }],
+          lifts: [{ x: 30, y: 22.8, r: 1.9, label: '⇅ ЛІФТ' }],
           props: [
-            { kind: 'console', x: 24, y: 28, w: 2.8, h: 1.4 },
-            { kind: 'console', x: 32, y: 28, w: 2.8, h: 1.4 },
-            { kind: 'turbine', x: 28, y: 10.5, r: 2.0 },
-            { kind: 'turbine', x: 28, y: 45.5, r: 2.0 },
-            { kind: 'turbine', x: 10.5, y: 28, r: 2.0 },
-            { kind: 'turbine', x: 45.5, y: 28, r: 2.0 },
+            { kind: 'holo_table', x: 30, y: 30, r: 2.3 },
+            { kind: 'console', x: 24.5, y: 30, w: 2.6, h: 1.3 },
+            { kind: 'console', x: 35.5, y: 30, w: 2.6, h: 1.3 },
+            { kind: 'turbine', x: 30, y: 10.6, r: 2.1 },
+            { kind: 'turbine', x: 30, y: 49.4, r: 2.1 },
+            { kind: 'turbine', x: 10.6, y: 30, r: 2.1 },
+            { kind: 'turbine', x: 49.4, y: 30, r: 2.1 },
           ],
-          labels: [
-            { x: 28, y: 28, text: 'КЛІМАТ-ЯДРО' },
-            { x: 28, y: 6.8, text: 'СОНЯЧНІ ЖАЛЮЗІ' },
-            { x: 28, y: 49.2, text: 'ПІВДЕННИЙ ЖАЛЮЗІ' },
-            { x: 11.5, y: 22.8, text: 'БЕЗОДНЯ КУПОЛА (−48м)', muted: true },
-          ],
+          labels: [{ x: 30, y: 35.8, text: 'КЛІМАТ-ЯДРО' }, { x: 30, y: 7.4, text: 'СОНЯЧНІ ЖАЛЮЗІ' }, { x: 13.5, y: 21.5, text: 'БЕЗОДНЯ (−48м)', muted: true }],
         },
         {
           id: 'f2',
           levelLabel: 'Ярус 2',
           elevationM: '+24 м',
           name: 'Підвісні Містки Крони',
+          biome: 'void',
           ghostBelow: true,
           rooms: [
-            { id: 'f2_ring', name: 'Кільцеві Містки', x: 6, y: 6, w: 44, h: 44, unlocked: true },
-            { id: 'f2_east_breach', name: 'Пролом у Склі (Схід)', x: 42, y: 16, w: 12, h: 20, unlocked: false },
+            { id: 'f2_ring', name: 'Кільцеві Містки', circle: { cx: 30, cy: 30, r: 22.5 }, unlocked: true },
+            { id: 'f2_east_breach', name: 'Пролом у Склі', x: 44, y: 18, w: 12, h: 20, unlocked: false },
           ],
           shapes: [
-            { kind: 'ring', cx: 28, cy: 28, rOuter: 20.5, rInner: 16.5, fillDay: 'rgba(42,66,62,0.9)', fillNight: 'rgba(18,32,36,0.92)', stroke: '#7dd3fc', lw: 0.35, railing: true },
-            { kind: 'rect', x: 26, y: 8.5, w: 4, h: 39, fillDay: 'rgba(48,68,66,0.9)', fillNight: 'rgba(20,34,38,0.9)', stroke: '#a5f3fc', lw: 0.25, railing: true },
-            { kind: 'rect', x: 8.5, y: 26, w: 39, h: 4, fillDay: 'rgba(48,68,66,0.9)', fillNight: 'rgba(20,34,38,0.9)', stroke: '#a5f3fc', lw: 0.25, railing: true },
-            { kind: 'circle', cx: 28, cy: 28, r: 6.2, fillDay: '#2c4840', fillNight: '#12282a', stroke: '#34d399', lw: 0.45 },
-            { kind: 'circle', cx: 12, cy: 17, r: 3.8, fillDay: '#263a3e', fillNight: '#132128', stroke: '#6cb8a6', lw: 0.4 },
-            { kind: 'circle', cx: 44, cy: 18, r: 4.1, fillDay: '#353e3e', fillNight: '#192226', stroke: '#d4a853', lw: 0.45 },
-            { kind: 'circle', cx: 43, cy: 38, r: 3.6, fillDay: '#263a3e', fillNight: '#132128', stroke: '#6cb8a6', lw: 0.4 },
+            { kind: 'ring', cx: 30, cy: 30, rOuter: 21.8, rInner: 17.6, fillDay: '#2d4b46', fillNight: '#14262c', stroke: '#7dd3fc', lw: 0.35, railing: true, shadow: true },
+            { kind: 'rect', x: 28, y: 9.5, w: 4, h: 41, fillDay: '#35504c', fillNight: '#16282e', stroke: '#a5f3fc', lw: 0.25, railing: true },
+            { kind: 'rect', x: 9.5, y: 28, w: 41, h: 4, fillDay: '#35504c', fillNight: '#16282e', stroke: '#a5f3fc', lw: 0.25, railing: true },
+            { kind: 'circle', cx: 30, cy: 30, r: 6.4, fillDay: '#2c4840', fillNight: '#12282a', stroke: '#34d399', lw: 0.45 },
+            { kind: 'circle', cx: 13.5, cy: 17.5, r: 4.0, fillDay: '#273c40', fillNight: '#132128', stroke: '#6cb8a6', lw: 0.4 },
+            { kind: 'circle', cx: 46.5, cy: 19.5, r: 4.2, fillDay: '#383d3b', fillNight: '#1b2226', stroke: '#d4a853', lw: 0.45 },
           ],
           walls: [],
-          doors: [{ x: 43.2, y: 28, w: 3.2, horiz: false, label: 'КАПСУЛА' }],
-          lifts: [
-            { x: 28, y: 24.4, r: 1.9, label: '⇅ ЛІФТ' },
-            { x: 28, y: 46.2, r: 1.7, label: '⇅ СХОДИ' },
-          ],
+          doors: [{ x: 44.5, y: 30, w: 3.2, horiz: false, label: 'ПРОЛОМ' }],
+          lifts: [{ x: 30, y: 26.2, r: 1.9, label: '⇅ ЛІФТ' }, { x: 30, y: 49.0, r: 1.7, label: '⇅ СХОДИ' }],
           props: [
-            { kind: 'tree', x: 18.5, y: 18.5, r: 3.1 },
-            { kind: 'tree', x: 37.5, y: 19.5, r: 2.9 },
-            { kind: 'tree', x: 19, y: 37.5, r: 2.8 },
-            { kind: 'tree', x: 36.5, y: 36.5, r: 2.6 },
-            { kind: 'cryo_pod', x: 11.2, y: 16.5, w: 1.5, h: 2.6 },
-            { kind: 'cryo_pod', x: 13.0, y: 16.5, w: 1.5, h: 2.6 },
-            { kind: 'console', x: 44.5, y: 17.5, w: 2.6, h: 1.4 },
+            { kind: 'tree', x: 19.5, y: 19.5, r: 3.2 },
+            { kind: 'tree', x: 40.5, y: 20.5, r: 3.0 },
+            { kind: 'tree', x: 20, y: 40, r: 2.9 },
+            { kind: 'tree', x: 39.5, y: 39.5, r: 2.8 },
+            { kind: 'root_mass', x: 50.2, y: 24, r: 2.6 },
+            { kind: 'cryo_pod', x: 12.6, y: 17.2, w: 1.5, h: 2.6 },
+            { kind: 'cryo_pod', x: 14.5, y: 17.2, w: 1.5, h: 2.6 },
+            { kind: 'console', x: 46.5, y: 19.5, w: 2.6, h: 1.4 },
           ],
-          labels: [
-            { x: 12, y: 11.6, text: 'ЛАБ. КРОНИ' },
-            { x: 44, y: 12.2, text: 'ПРОЛОМ СКЛА' },
-            { x: 43, y: 43.2, text: 'БОТАН. ПОСТ' },
-            { x: 28, y: 31.8, text: 'ЦЕНТР. СТОВБУР' },
-            { x: 17, y: 23.2, text: 'АТРІУМ ВНИЗУ (−24м)', muted: true },
-          ],
+          labels: [{ x: 13.5, y: 12.2, text: 'ЛАБ. КРОНИ' }, { x: 46.5, y: 13.6, text: 'ПРОЛОМ СКЛА' }, { x: 30, y: 33.8, text: 'ДЕРЕВО-СЕРЦЕ' }],
         },
         {
           id: 'f1',
           levelLabel: 'Ярус 1',
           elevationM: '0 м',
-          name: 'Головний Атріум та Шлюзи',
+          name: 'Головний Атріум та 4 Шлюзи',
+          biome: 'forest',
           ghostBelow: false,
           rooms: [
-            { id: 'rm_south_gate', name: 'Південний Шлюз', x: 21, y: 42, w: 14, h: 12, unlocked: true },
-            { id: 'rm_central_atrium', name: 'Центральний Атріум «Едем»', x: 14, y: 14, w: 28, h: 28, unlocked: true },
-            { id: 'rm_west_grove', name: 'Західна Гідропоніка', x: 2, y: 15, w: 12, h: 26, unlocked: false },
-            { id: 'rm_east_lab', name: 'Східний Сектор Культур', x: 42, y: 15, w: 12, h: 26, unlocked: false },
-            { id: 'rm_north_core', name: 'Північний Шлюз та Пульт', x: 18, y: 2, w: 20, h: 12, unlocked: false },
+            { id: 'rm_south_gate', name: 'Південний Шлюз', x: 24, y: 49, w: 12, h: 9, unlocked: true },
+            { id: 'rm_central_atrium', name: 'Атріум «Едем»', circle: { cx: 30, cy: 30, r: 16.5 }, unlocked: true },
+            { id: 'rm_west_grove', name: 'Західна Гідропоніка', x: 4, y: 18, w: 12, h: 24, unlocked: false },
+            { id: 'rm_east_lab', name: 'Східна Біо-Лабораторія', x: 44, y: 18, w: 12, h: 24, unlocked: false },
+            { id: 'rm_north_core', name: 'Північний Пульт', x: 22, y: 3, w: 16, h: 11, unlocked: false },
           ],
           shapes: [
-            { kind: 'circle', cx: 28, cy: 28, r: 25, fillDay: '#1c3b34', fillNight: '#0c2224', stroke: '#6cb8a6', lw: 1.0 },
-            { kind: 'circle', cx: 28, cy: 28, r: 15.2, fillDay: '#224a40', fillNight: '#112e30', stroke: 'rgba(165,243,252,0.34)', lw: 0.45 },
-            { kind: 'spokes', cx: 28, cy: 28, r: 25, count: 12, color: 'rgba(220,238,232,0.12)' },
-            // Зручні кам'яні алеї-хрестовина
-            { kind: 'rect', x: 25.5, y: 10, w: 5, h: 38, fillDay: '#2d3b3e', fillNight: '#162328', stroke: 'rgba(235,230,218,0.2)', lw: 0.2 },
-            { kind: 'rect', x: 8, y: 25.5, w: 40, h: 5, fillDay: '#2d3b3e', fillNight: '#162328', stroke: 'rgba(235,230,218,0.2)', lw: 0.2 },
-            // Шлюзові відсіки
-            { kind: 'rect', x: 23.5, y: 46.5, w: 9, h: 7.5, fillDay: '#2c353a', fillNight: '#151c22', stroke: '#b8ccc6', lw: 0.55 },
-            { kind: 'rect', x: 23.5, y: 2.5, w: 9, h: 7.5, fillDay: '#2d373d', fillNight: '#18222a', stroke: '#d4a853', lw: 0.5 },
-            // Водний кільцевий канал навколо центрального дерева
-            { kind: 'ring', cx: 28, cy: 28, rOuter: 6.4, rInner: 4.1, fillDay: '#287285', fillNight: '#124c62', stroke: '#67e8f9', lw: 0.35 },
-            { kind: 'circle', cx: 28, cy: 28, r: 4.1, fillDay: '#2b473a', fillNight: '#112520', stroke: '#34d399', lw: 0.4 },
+            { kind: 'path', pts: [[30, 60], [30, 52]], width: 5.5, color: 'rgba(182, 174, 152, 0.45)' },
+            { kind: 'path', pts: [[0, 30], [7, 30]], width: 4.5, color: 'rgba(182, 174, 152, 0.42)' },
+            { kind: 'path', pts: [[53, 30], [60, 30]], width: 4.5, color: 'rgba(182, 174, 152, 0.42)' },
+            { kind: 'circle', cx: 30, cy: 30, r: 24.5, fillDay: '#1e3e35', fillNight: '#0c2224', stroke: '#8fbcb0', lw: 1.0, shadow: true },
+            { kind: 'circle', cx: 30, cy: 30, r: 15.6, fillDay: '#244e42', fillNight: '#112e30', stroke: 'rgba(165,243,252,0.34)', lw: 0.4 },
+            { kind: 'spokes', cx: 30, cy: 30, r: 24.5, count: 12, color: 'rgba(220,238,232,0.12)' },
+            { kind: 'rect', x: 27.6, y: 9, w: 4.8, h: 42, fillDay: '#324246', fillNight: '#162328', stroke: 'rgba(235,230,218,0.22)', lw: 0.2 },
+            { kind: 'rect', x: 9, y: 27.6, w: 42, h: 4.8, fillDay: '#324246', fillNight: '#162328', stroke: 'rgba(235,230,218,0.22)', lw: 0.2 },
+            // 4 виносні шлюзові бастіони (1:1 з картою регіону)
+            { kind: 'rect', x: 25.5, y: 50.5, w: 9, h: 7.2, fillDay: '#344046', fillNight: '#151f26', stroke: '#cbd5e1', lw: 0.5, shadow: true },
+            { kind: 'rect', x: 25.5, y: 2.3, w: 9, h: 7.2, fillDay: '#344046', fillNight: '#18222a', stroke: '#d4a853', lw: 0.5, shadow: true },
+            { kind: 'rect', x: 2.3, y: 25.5, w: 7.2, h: 9, fillDay: '#344046', fillNight: '#151f26', stroke: '#a9c4bd', lw: 0.5, shadow: true },
+            { kind: 'rect', x: 50.5, y: 25.5, w: 7.2, h: 9, fillDay: '#344046', fillNight: '#151f26', stroke: '#d4a853', lw: 0.5, shadow: true },
+            // Кільцевий канал і дерево-серце
+            { kind: 'ring', cx: 30, cy: 30, rOuter: 6.8, rInner: 4.2, fillDay: '#28788a', fillNight: '#124c62', stroke: '#67e8f9', lw: 0.35 },
+            { kind: 'circle', cx: 30, cy: 30, r: 4.2, fillDay: '#2d4b3c', fillNight: '#112520', stroke: '#34d399', lw: 0.4 },
           ],
           walls: [
-            { x1: 14, y1: 15, x2: 14, y2: 24.8 },
-            { x1: 14, y1: 31.2, x2: 14, y2: 41 },
-            { x1: 42, y1: 15, x2: 42, y2: 24.8 },
-            { x1: 42, y1: 31.2, x2: 42, y2: 41 },
+            { x1: 16, y1: 17, x2: 16, y2: 27.2 }, { x1: 16, y1: 32.8, x2: 16, y2: 43 },
+            { x1: 44, y1: 17, x2: 44, y2: 27.2 }, { x1: 44, y1: 32.8, x2: 44, y2: 43 },
           ],
           doors: [
-            { x: 28, y: 46.5, w: 4.2, horiz: true, label: 'ШЛЮЗ ПД' },
-            { x: 28, y: 10.0, w: 4.2, horiz: true, label: 'ШЛЮЗ ПН' },
-            { x: 14, y: 28, w: 4.0, horiz: false, label: 'ДВЕРІ' },
-            { x: 42, y: 28, w: 4.0, horiz: false, label: 'ДВЕРІ' },
+            { x: 30, y: 50.5, w: 4.2, horiz: true, label: 'ШЛЮЗ ПД' },
+            { x: 30, y: 9.5, w: 4.2, horiz: true, label: 'ШЛЮЗ ПН' },
+            { x: 16, y: 30, w: 4.0, horiz: false, label: 'ДВЕРІ' },
+            { x: 44, y: 30, w: 4.0, horiz: false, label: 'ДВЕРІ' },
           ],
-          lifts: [
-            { x: 28, y: 24.4, r: 1.9, label: '⇅ ЛІФТ' },
-            { x: 28, y: 49.5, r: 1.5, label: '⇅' },
-          ],
+          lifts: [{ x: 30, y: 26.2, r: 1.9, label: '⇅ ЛІФТ' }, { x: 30, y: 53.5, r: 1.4, label: '⇅' }],
           props: [
-            { kind: 'tree', x: 19, y: 20, r: 2.3 },
-            { kind: 'tree', x: 37, y: 20, r: 2.4 },
-            { kind: 'tree', x: 19, y: 36, r: 2.2 },
-            { kind: 'tree', x: 37, y: 36, r: 2.3 },
-            { kind: 'planter', x: 8.8, y: 20.5, w: 4.4, h: 1.9 },
-            { kind: 'planter', x: 8.8, y: 35.5, w: 4.4, h: 1.9 },
-            { kind: 'cryo_pod', x: 46.2, y: 20, w: 1.6, h: 2.7 },
-            { kind: 'cryo_pod', x: 48.2, y: 20, w: 1.6, h: 2.7 },
-            { kind: 'cryo_pod', x: 46.2, y: 36, w: 1.6, h: 2.7 },
-            { kind: 'cryo_pod', x: 48.2, y: 36, w: 1.6, h: 2.7 },
-            { kind: 'console', x: 28, y: 5.8, w: 3.6, h: 1.5 },
+            { kind: 'tree', x: 20.5, y: 20.5, r: 2.5 }, { kind: 'tree', x: 39.5, y: 20.5, r: 2.5 },
+            { kind: 'tree', x: 20.5, y: 39.5, r: 2.4 }, { kind: 'tree', x: 39.5, y: 39.5, r: 2.4 },
+            { kind: 'tree', x: 7, y: 8, r: 2.8 }, { kind: 'tree', x: 52, y: 52, r: 2.9 },
+            { kind: 'tree', x: 8, y: 52, r: 2.6 }, { kind: 'root_mass', x: 50.5, y: 22.5, r: 2.8 },
+            { kind: 'planter', x: 12.2, y: 22.5, w: 4.4, h: 1.9 }, { kind: 'planter', x: 12.2, y: 37.5, w: 4.4, h: 1.9 },
+            { kind: 'cryo_pod', x: 47.2, y: 22, w: 1.6, h: 2.7 }, { kind: 'cryo_pod', x: 49.2, y: 22, w: 1.6, h: 2.7 },
+            { kind: 'cryo_pod', x: 47.2, y: 38, w: 1.6, h: 2.7 }, { kind: 'console', x: 30, y: 5.5, w: 3.6, h: 1.4 },
           ],
-          labels: [
-            { x: 28, y: 28.4, text: 'АТРІУМ' },
-            { x: 8.8, y: 28, text: 'ГІДРОПОНІКА' },
-            { x: 47.2, y: 28, text: 'ЛАБОРАТОРІЯ' },
-            { x: 28, y: 52.3, text: 'ВХІД / ШЛЮЗ' },
-            { x: 28, y: 4.0, text: 'ПУЛЬТ СЕКТОРА' },
-          ],
+          labels: [{ x: 30, y: 30.6, text: 'АТРІУМ' }, { x: 11.8, y: 30, text: 'ГІДРОПОНІКА' }, { x: 48.2, y: 30, text: 'ЛАБОРАТОРІЯ' }, { x: 30, y: 55.8, text: 'ШЛЮЗ ПД' }],
         },
         {
           id: 'f0',
           levelLabel: 'Ярус −1',
           elevationM: '−14 м',
           name: 'Корінний Колектор',
+          biome: 'underground',
           ghostBelow: false,
-          rooms: [
-            { id: 'f0_cistern', name: 'Підземна Цистерна', x: 12, y: 12, w: 32, h: 32, unlocked: true },
-            { id: 'f0_tunnel', name: 'Дренажний Тунель', x: 2, y: 22, w: 14, h: 12, unlocked: false },
-          ],
+          rooms: [{ id: 'f0_cistern', name: 'Підземна Цистерна', circle: { cx: 30, cy: 30, r: 22 }, unlocked: true }],
           shapes: [
-            { kind: 'circle', cx: 28, cy: 28, r: 21, fillDay: '#122830', fillNight: '#08141c', stroke: '#4ca4b8', lw: 0.7 },
-            { kind: 'circle', cx: 28, cy: 28, r: 14.5, fillDay: '#194858', fillNight: '#0b3244', stroke: '#38bdf8', lw: 0.4 },
-            { kind: 'circle', cx: 28, cy: 28, r: 5.2, fillDay: '#2c3436', fillNight: '#151c20', stroke: '#d4a853', lw: 0.45 },
-            { kind: 'rect', x: 26, y: 10, w: 4, h: 36, fillDay: '#353e42', fillNight: '#182127', stroke: '#94a3b8', lw: 0.25, railing: true },
-            { kind: 'rect', x: 10, y: 26, w: 36, h: 4, fillDay: '#353e42', fillNight: '#182127', stroke: '#94a3b8', lw: 0.25, railing: true },
-            { kind: 'rect', x: 2, y: 24.5, w: 9, h: 7, fillDay: '#293034', fillNight: '#12181d', stroke: '#7c8a92', lw: 0.4 },
+            { kind: 'circle', cx: 30, cy: 30, r: 21.5, fillDay: '#142a32', fillNight: '#08141c', stroke: '#4ca4b8', lw: 0.7 },
+            { kind: 'water', cx: 30, cy: 30, r: 15.2, foam: false },
+            { kind: 'circle', cx: 30, cy: 30, r: 5.6, fillDay: '#2c363a', fillNight: '#151c20', stroke: '#d4a853', lw: 0.45 },
+            { kind: 'rect', x: 28, y: 10, w: 4, h: 40, fillDay: '#353e42', fillNight: '#182127', stroke: '#94a3b8', lw: 0.25, railing: true },
+            { kind: 'rect', x: 10, y: 28, w: 40, h: 4, fillDay: '#353e42', fillNight: '#182127', stroke: '#94a3b8', lw: 0.25, railing: true },
           ],
           walls: [],
-          doors: [{ x: 11, y: 28, w: 3.4, horiz: false, label: 'ГЕРМОДВЕРІ' }],
-          lifts: [{ x: 28, y: 24.4, r: 1.9, label: '⇅ ЛІФТ' }],
+          doors: [],
+          lifts: [{ x: 30, y: 26.2, r: 1.9, label: '⇅ ЛІФТ' }],
           props: [
-            { kind: 'turbine', x: 18, y: 18, r: 2.3 },
-            { kind: 'turbine', x: 38, y: 18, r: 2.3 },
-            { kind: 'turbine', x: 18, y: 38, r: 2.3 },
-            { kind: 'turbine', x: 38, y: 38, r: 2.3 },
-            { kind: 'console', x: 28, y: 29.8, w: 2.6, h: 1.2 },
+            { kind: 'turbine', x: 19, y: 19, r: 2.3 }, { kind: 'turbine', x: 41, y: 19, r: 2.3 },
+            { kind: 'turbine', x: 19, y: 41, r: 2.3 }, { kind: 'turbine', x: 41, y: 41, r: 2.3 },
+            { kind: 'console', x: 30, y: 32, w: 2.6, h: 1.2 },
           ],
-          labels: [
-            { x: 28, y: 12.6, text: 'БІО-ЦИСТЕРНА' },
-            { x: 6.4, y: 28, text: 'ТУНЕЛЬ' },
-            { x: 28, y: 42.5, text: 'НАСОСНИЙ ЯРУС' },
-          ],
+          labels: [{ x: 30, y: 13.4, text: 'БІО-ЦИСТЕРНА' }, { x: 30, y: 45, text: 'НАСОСНИЙ ЯРУС' }],
         },
       ],
     };
   }
 
-  if (type === 'beacon_plaza') {
+  // === 2. МАЯК АРХАНГЕЛА I: РАФАЇЛЬ (8-променева зірка, 4 крила, парадні сходи, 4 поверхи) ===
+  if (type === 'beacon_raphael' || type === 'beacon_plaza') {
+    const starOuter = ttStarPts(24, 24, 18.2, 11.4, 8, -Math.PI / 2);
+    const wingLen = 4.6;
     return {
       title,
-      archetype: 'Вежа Маяка (4 поверхи)',
-      widthM: 44,
-      heightM: 44,
+      archetype: 'Зіркова Цитадель-Маяк (4 поверхи)',
+      biome: 'cliff',
+      widthM: 48,
+      heightM: 48,
       cellSizeM: 2,
       defaultGrid: 'square',
       defaultFloorId: 'f1',
-      spawnPoints: [
-        { x: 19.5, y: 35.5 },
-        { x: 22, y: 36 },
-        { x: 24.5, y: 35.5 },
-      ],
+      spawnPoints: [{ x: 22, y: 42 }, { x: 24, y: 43 }, { x: 26, y: 42 }],
       floors: [
         {
           id: 'f4',
           levelLabel: 'Поверх 4',
-          elevationM: '+60 м',
-          name: 'Резонатор Маяка',
+          elevationM: '+64 м',
+          name: 'Зенітний Ліхтар і Резонатор',
+          biome: 'void',
           ghostBelow: true,
-          rooms: [{ id: 'f4_top', name: 'Вершина Шпиля', x: 10, y: 10, w: 24, h: 24, unlocked: true }],
+          rooms: [{ id: 'f4_top', name: 'Вершина Шпиля', circle: { cx: 24, cy: 24, r: 12 }, unlocked: true }],
           shapes: [
-            { kind: 'circle', cx: 22, cy: 22, r: 10.5, fillDay: '#203b48', fillNight: '#0c2636', stroke: '#67e8f9', lw: 0.7 },
-            { kind: 'hex', cx: 22, cy: 22, r: 6.2, fillDay: '#1e4e62', fillNight: '#0e3c52', stroke: '#d4a853', lw: 0.55 },
+            { kind: 'poly', pts: ttStarPts(24, 24, 11.2, 7.6, 8), fillDay: '#2d4652', fillNight: '#0e2432', stroke: '#67e8f9', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'circle', cx: 24, cy: 24, r: 5.4, fillDay: '#1e4e62', fillNight: '#0e3c52', stroke: '#d4a853', lw: 0.5 },
           ],
           walls: [],
           doors: [],
-          lifts: [{ x: 22, y: 28.5, r: 1.7, label: '⇅ ЛІФТ' }],
+          lifts: [{ x: 24, y: 29.8, r: 1.7, label: '⇅ ЛІФТ' }],
           props: [
-            { kind: 'pillar', x: 16, y: 16, r: 1.1 },
-            { kind: 'pillar', x: 28, y: 16, r: 1.1 },
-            { kind: 'pillar', x: 16, y: 28, r: 1.1 },
-            { kind: 'pillar', x: 28, y: 28, r: 1.1 },
-            { kind: 'console', x: 22, y: 22, w: 3.0, h: 3.0 },
+            { kind: 'beacon_core', x: 24, y: 24, r: 3.4 },
+            { kind: 'pillar', x: 18.5, y: 18.5, r: 1.1 }, { kind: 'pillar', x: 29.5, y: 18.5, r: 1.1 },
+            { kind: 'pillar', x: 18.5, y: 29.5, r: 1.1 }, { kind: 'pillar', x: 29.5, y: 29.5, r: 1.1 },
           ],
-          labels: [{ x: 22, y: 14.5, text: 'ЯДРО МАЯКА' }, { x: 22, y: 34.5, text: 'ОБРИВ (+60 м)', muted: true }],
+          labels: [{ x: 24, y: 14.5, text: 'КРИСТАЛ-РЕЗОНАТОР' }, { x: 24, y: 38.5, text: 'ВИСОТА +64 м', muted: true }],
         },
         {
           id: 'f3',
           levelLabel: 'Поверх 3',
           elevationM: '+36 м',
-          name: 'Галерея Архангела',
+          name: 'Галерея Архангела Рафаїля',
+          biome: 'void',
           ghostBelow: true,
-          rooms: [
-            { id: 'f3_arch', name: 'Архів Сигналів', x: 10, y: 10, w: 24, h: 24, unlocked: true },
-          ],
+          rooms: [{ id: 'f3_arch', name: 'Архів Сигналів', circle: { cx: 24, cy: 24, r: 13.5 }, unlocked: true }],
           shapes: [
-            { kind: 'hex', cx: 22, cy: 22, r: 13.5, fillDay: '#2b3e46', fillNight: '#122029', stroke: '#d4a853', lw: 0.6 },
-            { kind: 'circle', cx: 22, cy: 22, r: 5.5, fillDay: '#1c3440', fillNight: '#0b1e28', stroke: '#67e8f9', lw: 0.35 },
+            { kind: 'poly', pts: ttHexPts(24, 24, 13.2, 0), fillDay: '#354852', fillNight: '#122029', stroke: '#d4a853', lw: 0.6, shadow: true, tileGrid: true },
+            { kind: 'circle', cx: 24, cy: 24, r: 5.5, fillDay: '#1b3644', fillNight: '#0b1e28', stroke: '#67e8f9', lw: 0.35 },
           ],
           walls: [],
-          doors: [{ x: 22, y: 33.6, w: 3.2, horiz: true, label: 'БАЛКОН' }],
-          lifts: [{ x: 22, y: 28.5, r: 1.7, label: '⇅ ЛІФТ' }],
+          doors: [{ x: 24, y: 35.4, w: 3.4, horiz: true, label: 'БАЛКОН' }],
+          lifts: [{ x: 24, y: 29.8, r: 1.7, label: '⇅ ЛІФТ' }],
           props: [
-            { kind: 'console', x: 16, y: 22, w: 2.4, h: 1.3 },
-            { kind: 'console', x: 28, y: 22, w: 2.4, h: 1.3 },
-            { kind: 'cryo_pod', x: 22, y: 12.8, w: 2.2, h: 1.5 },
+            { kind: 'holo_table', x: 24, y: 24, r: 2.4 },
+            { kind: 'console', x: 16.5, y: 24, w: 2.4, h: 1.3 },
+            { kind: 'console', x: 31.5, y: 24, w: 2.4, h: 1.3 },
+            { kind: 'cryo_pod', x: 24, y: 14.5, w: 2.2, h: 1.5 },
           ],
-          labels: [{ x: 22, y: 22, text: 'ГАЛЕРЕЯ І' }, { x: 22, y: 10.6, text: 'АРХІВ РАФАЇЛЯ' }],
+          labels: [{ x: 24, y: 19.2, text: 'ГАЛЕРЕЯ І' }, { x: 24, y: 12.2, text: 'АРХІВ РАФАЇЛЯ' }],
         },
         {
           id: 'f2',
           levelLabel: 'Поверх 2',
           elevationM: '+18 м',
           name: 'Зала Енергоконтурів',
+          biome: 'void',
           ghostBelow: true,
-          rooms: [
-            { id: 'f2_power', name: 'Турбінна Палата', x: 8, y: 8, w: 28, h: 28, unlocked: true },
-          ],
+          rooms: [{ id: 'f2_power', name: 'Турбінна Палата', circle: { cx: 24, cy: 24, r: 14.8 }, unlocked: true }],
           shapes: [
-            { kind: 'circle', cx: 22, cy: 22, r: 14.5, fillDay: '#2c373d', fillNight: '#131d24', stroke: '#67e8f9', lw: 0.55 },
-            { kind: 'spokes', cx: 22, cy: 22, r: 14.5, count: 6, color: 'rgba(212,168,83,0.2)' },
+            { kind: 'poly', pts: ttStarPts(24, 24, 15.2, 10.6, 8), fillDay: '#324048', fillNight: '#131d24', stroke: '#67e8f9', lw: 0.55, shadow: true, tileGrid: true },
+            { kind: 'spokes', cx: 24, cy: 24, r: 14.2, count: 8, color: 'rgba(212,168,83,0.22)' },
           ],
           walls: [],
           doors: [],
-          lifts: [{ x: 22, y: 29.0, r: 1.8, label: '⇅ ЛІФТ' }],
+          lifts: [{ x: 24, y: 29.8, r: 1.8, label: '⇅ ЛІФТ' }],
           props: [
-            { kind: 'turbine', x: 14.5, y: 18, r: 2.2 },
-            { kind: 'turbine', x: 29.5, y: 18, r: 2.2 },
-            { kind: 'turbine', x: 22, y: 12, r: 2.0 },
-            { kind: 'console', x: 22, y: 22, w: 2.8, h: 1.4 },
+            { kind: 'turbine', x: 16.5, y: 20, r: 2.1 },
+            { kind: 'turbine', x: 31.5, y: 20, r: 2.1 },
+            { kind: 'turbine', x: 24, y: 13.5, r: 2.0 },
+            { kind: 'console', x: 24, y: 24, w: 2.8, h: 1.4 },
           ],
-          labels: [{ x: 22, y: 25.4, text: 'ЕНЕРГОКОНТУРИ' }],
+          labels: [{ x: 24, y: 26.8, text: 'СТАБІЛІЗАТОРИ' }],
         },
         {
           id: 'f1',
           levelLabel: 'Поверх 1',
           elevationM: '0 м',
-          name: 'Кругова Площа та Вхід',
+          name: '8-Променева Площа і Вежа',
+          biome: 'cliff',
           ghostBelow: false,
           rooms: [
-            { id: 'rm_plaza', name: 'Кругова Площа', x: 4, y: 4, w: 36, h: 36, unlocked: true },
-            { id: 'rm_spire', name: 'Фойє Вежі Маяка', x: 15, y: 15, w: 14, h: 14, unlocked: false },
+            { id: 'rm_plaza', name: 'Зіркова Площа', poly: starOuter, unlocked: true },
+            { id: 'rm_spire', name: 'Фойє Вежі Маяка', circle: { cx: 24, cy: 24, r: 8.6 }, unlocked: false },
           ],
           shapes: [
-            { kind: 'rect', x: 0, y: 0, w: 44, h: 44, fillDay: '#213f36', fillNight: '#0b181d', stroke: 'none', lw: 0 },
-            { kind: 'circle', cx: 22, cy: 22, r: 17.5, fillDay: '#394649', fillNight: '#172229', stroke: '#67e8f9', lw: 0.55 },
-            { kind: 'spokes', cx: 22, cy: 22, r: 17.5, count: 8, color: 'rgba(103,232,249,0.2)' },
-            { kind: 'circle', cx: 22, cy: 22, r: 7.4, fillDay: '#1e3a46', fillNight: '#0f2f3d', stroke: '#d4a853', lw: 0.7 },
+            { kind: 'path', pts: [[24, 48], [24, 38]], width: 6.2, color: 'rgba(182, 188, 190, 0.36)' },
+            // 4 стабілізаторні крила (1:1 з картою регіону!)
+            { kind: 'rect', x: 21.5, y: 2.6, w: 5, h: wingLen + 2.5, fillDay: '#425662', fillNight: '#1b2c36', stroke: '#67e8f9', lw: 0.4, shadow: true },
+            { kind: 'rect', x: 21.5, y: 38.2, w: 5, h: 4.5, fillDay: '#425662', fillNight: '#1b2c36', stroke: '#67e8f9', lw: 0.4, shadow: true },
+            { kind: 'rect', x: 2.6, y: 21.5, w: wingLen + 2.5, h: 5, fillDay: '#425662', fillNight: '#1b2c36', stroke: '#67e8f9', lw: 0.4, shadow: true },
+            { kind: 'rect', x: 38.2, y: 21.5, w: wingLen + 2.5, h: 5, fillDay: '#425662', fillNight: '#1b2c36', stroke: '#67e8f9', lw: 0.4, shadow: true },
+            // 8-променева цитадель
+            { kind: 'poly', pts: starOuter, fillDay: '#4a5a60', fillNight: '#182832', stroke: '#d4a853', lw: 0.72, shadow: true, tileGrid: true },
+            { kind: 'spokes', cx: 24, cy: 24, r: 17.6, count: 8, color: 'rgba(103,232,249,0.22)' },
+            // Парадні сходи на півдні
+            { kind: 'stairs', x: 21.2, y: 40.0, w: 5.6, h: 5.2, dir: 'N' },
+            // Центральна основа вежі Маяка
+            { kind: 'circle', cx: 24, cy: 24, r: 8.6, fillDay: '#22404e', fillNight: '#102d3c', stroke: '#d4a853', lw: 0.7, shadow: true },
           ],
           walls: [],
-          doors: [{ x: 22, y: 29.4, w: 3.6, horiz: true, label: 'ШЛЮЗ ВЕЖІ' }],
-          lifts: [{ x: 22, y: 25.4, r: 1.7, label: '⇅ ЛІФТ' }],
+          doors: [{ x: 24, y: 32.5, w: 3.8, horiz: true, label: 'ШЛЮЗ ВЕЖІ' }],
+          lifts: [{ x: 24, y: 28.4, r: 1.7, label: '⇅ ЛІФТ' }],
           props: [
-            { kind: 'pillar', x: 11, y: 11, r: 1.3 },
-            { kind: 'pillar', x: 33, y: 11, r: 1.3 },
-            { kind: 'pillar', x: 11, y: 33, r: 1.3 },
-            { kind: 'pillar', x: 33, y: 33, r: 1.3 },
-            { kind: 'console', x: 22, y: 20.5, w: 2.8, h: 1.5 },
-            { kind: 'tree', x: 5, y: 7, r: 2.3 },
-            { kind: 'tree', x: 39, y: 37, r: 2.4 },
+            { kind: 'beacon_core', x: 24, y: 24, r: 2.2 },
+            { kind: 'pillar', x: 14, y: 14, r: 1.3 }, { kind: 'pillar', x: 34, y: 14, r: 1.3 },
+            { kind: 'pillar', x: 14, y: 34, r: 1.3 }, { kind: 'pillar', x: 34, y: 34, r: 1.3 },
+            { kind: 'tree', x: 5.5, y: 6.5, r: 2.5 }, { kind: 'tree', x: 42.5, y: 7, r: 2.3 },
+            { kind: 'tree', x: 6, y: 41.5, r: 2.5 }, { kind: 'tree', x: 42, y: 41, r: 2.6 },
           ],
-          labels: [{ x: 22, y: 33.4, text: 'КРУГОВА ПЛОЩА' }, { x: 22, y: 17.4, text: 'ВЕЖА' }],
+          labels: [{ x: 24, y: 36.2, text: 'ЗІРКОВА ПЛОЩА' }, { x: 24, y: 18.2, text: 'ОСНОВА ВЕЖІ' }, { x: 24, y: 5.0, text: 'СТАБ. ПН' }],
         },
       ],
     };
   }
 
-  if (type === 'ruin_orbital_ring' || type === 'ruin_hex_spire') {
-    const isRing = type === 'ruin_orbital_ring';
-    const sz = isRing ? 52 : 48;
-    const mid = sz / 2;
+  // === 3. ОРБІТАЛЬНЕ КІЛЬЦЕ «ГЕЛІОС-04» (СПРАВЖНЯ РОЗІРВАНА C-ПОДІБНА АРКА В КРАТЕРІ!) ===
+  if (type === 'ruin_orbital_ring') {
     return {
       title,
-      archetype: isRing ? 'Орбітальне Кільце (3 яруси)' : 'Гексагональні Шпилі (3 яруси)',
-      widthM: sz,
-      heightM: sz,
+      archetype: 'Орбітальне Кільце в кратері (3 яруси)',
+      biome: 'crater',
+      widthM: 56,
+      heightM: 56,
       cellSizeM: 2,
       defaultGrid: 'hex',
       defaultFloorId: 'f1',
-      spawnPoints: [
-        { x: mid - 2.5, y: sz - 9.5 },
-        { x: mid, y: sz - 9.5 },
-        { x: mid + 2.5, y: sz - 9.5 },
-      ],
+      spawnPoints: [{ x: 25, y: 48 }, { x: 28, y: 49 }, { x: 31, y: 48 }],
       floors: [
         {
           id: 'f2',
           levelLabel: 'Ярус 2',
-          elevationM: '+16 м',
-          name: isRing ? 'Титанова Дуга Огляду' : 'Верхній Шпиль',
+          elevationM: '+18 м',
+          name: 'Верхній Хребет C-Арки',
+          biome: 'void',
           ghostBelow: true,
-          rooms: [{ id: 'f2_arch', name: 'Верхній Ярус', x: 8, y: 8, w: sz - 16, h: sz - 16, unlocked: true }],
-          shapes: isRing
-            ? [
-                { kind: 'ring', cx: mid, cy: mid, rOuter: 19.5, rInner: 14.5, fillDay: '#3d4347', fillNight: '#1d242a', stroke: '#d4a853', lw: 0.7, railing: true },
-                { kind: 'rect', x: mid - 2.2, y: mid - 19, w: 4.4, h: 12, fillDay: '#373e42', fillNight: '#1a2026', stroke: '#d4a853', lw: 0.35, railing: true },
-              ]
-            : [
-                { kind: 'hex', cx: mid, cy: mid, r: 9.5, fillDay: '#3d4347', fillNight: '#1d242a', stroke: '#d4a853', lw: 0.7 },
-                { kind: 'rect', x: mid - 16, y: mid - 2, w: 32, h: 4, fillDay: '#383f44', fillNight: '#1a2026', stroke: '#9aa4a8', lw: 0.3, railing: true },
-              ],
+          rooms: [{ id: 'f2_arch', name: 'Зламана Титанова Дуга', x: 6, y: 6, w: 44, h: 44, unlocked: true }],
+          shapes: [
+            { kind: 'arc_ring', cx: 28, cy: 28, rOuter: 20.5, rInner: 14.8, a0: 0.42, a1: Math.PI * 1.7, fillDay: '#464d52', fillNight: '#1d242a', stroke: '#d4a853', lw: 0.65, railing: true, shadow: true },
+            { kind: 'rect', x: 22, y: 10.2, w: 10, h: 4.4, fillDay: '#373e42', fillNight: '#1a2026', stroke: '#d4a853', lw: 0.35, railing: true },
+          ],
           walls: [],
           doors: [],
-          lifts: [{ x: mid, y: isRing ? mid - 16.5 : mid + 5.2, r: 1.8, label: '⇅ СХОДИ' }],
+          lifts: [{ x: 27, y: 12.4, r: 1.8, label: '⇅ СХОДИ' }],
           props: [
-            { kind: 'console', x: mid, y: isRing ? mid - 17 : mid, w: 2.8, h: 1.5 },
-            { kind: 'pillar', x: mid - 11, y: mid, r: 1.2 },
-            { kind: 'pillar', x: mid + 11, y: mid, r: 1.2 },
+            { kind: 'console', x: 14, y: 18, w: 2.6, h: 1.4 },
+            { kind: 'rubble', x: 42, y: 14, r: 2.4 },
+            { kind: 'rubble', x: 42, y: 37, r: 2.4 },
+            { kind: 'root_mass', x: 10.5, y: 31, r: 2.8 },
           ],
-          labels: [{ x: mid, y: mid + 1, text: isRing ? 'ПРУЖИНА ПРОВАЛУ (−16 м)' : 'ВЕРШИНА ШПИЛЯ', muted: isRing }],
+          labels: [{ x: 28, y: 28, text: 'ЗАТОПЛЕНИЙ КРАТЕР (−18 м)', muted: true }, { x: 44, y: 26, text: 'РОЗЛОМ АРКИ' }],
         },
         {
           id: 'f1',
           levelLabel: 'Ярус 1',
           elevationM: '0 м',
-          name: isRing ? 'Головна Галерея Кільця' : 'Головний Шестигранник',
+          name: 'C-Арка та Затоплений Кратер',
+          biome: 'crater',
           ghostBelow: false,
           rooms: [
-            { id: 'rm_entry', name: 'Південний Шлюз', x: mid - 10, y: sz - 15, w: 20, h: 13, unlocked: true },
-            { id: 'rm_main', name: isRing ? 'Галерея Кільця' : 'Шестигранна Зала', x: 6, y: 8, w: sz - 12, h: sz - 22, unlocked: true },
-            { id: 'rm_core', name: 'Запечатане Ядро', x: mid - 8, y: mid - 8, w: 16, h: 16, unlocked: false },
+            { id: 'rm_shore', name: 'Берег Кратера', x: 10, y: 38, w: 36, h: 16, unlocked: true },
+            { id: 'rm_arc_hull', name: 'Коридори Дуги «Геліос»', circle: { cx: 28, cy: 28, r: 22 }, unlocked: true },
+            { id: 'rm_core', name: 'Ядро Супутника', circle: { cx: 26, cy: 28, r: 6.4 }, unlocked: false },
           ],
-          shapes: isRing
-            ? [
-                { kind: 'rect', x: 0, y: 0, w: sz, h: sz, fillDay: '#203330', fillNight: '#0c161b', stroke: 'none', lw: 0 },
-                { kind: 'circle', cx: mid, cy: mid, r: 21, fillDay: 'rgba(54,60,64,0.9)', fillNight: 'rgba(22,28,34,0.92)', stroke: '#d4a853', lw: 1.1 },
-                { kind: 'circle', cx: mid, cy: mid, r: 14, fillDay: '#283636', fillNight: '#111a20', stroke: 'rgba(212,168,83,0.45)', lw: 0.4 },
-                { kind: 'hex', cx: mid, cy: mid, r: 8, fillDay: '#32393d', fillNight: '#1a2026', stroke: '#d4a853', lw: 0.55 },
-              ]
-            : [
-                { kind: 'rect', x: 0, y: 0, w: sz, h: sz, fillDay: '#1b4754', fillNight: '#0a202b', stroke: 'none', lw: 0 },
-                { kind: 'hex', cx: mid, cy: mid, r: 16, fillDay: '#394044', fillNight: '#1c2228', stroke: '#d4a853', lw: 0.75 },
-                { kind: 'hex', cx: mid, cy: mid, r: 7.5, fillDay: '#2a3035', fillNight: '#13191e', stroke: 'rgba(212,168,83,0.5)', lw: 0.35 },
-                { kind: 'rect', x: mid - 3.2, y: mid + 13, w: 6.4, h: 9, fillDay: '#464d52', fillNight: '#212930', stroke: '#9aa4a8', lw: 0.35, railing: true },
-              ],
+          shapes: [
+            { kind: 'water', cx: 28, cy: 28, r: 20.5, foam: true },
+            // Кореневий місток із берега до ядра
+            { kind: 'path', pts: [[28, 52], [27, 42], [26, 33]], width: 4.2, color: '#584838' },
+            // Справжня C-подібна арка (1:1 з картою регіону!)
+            { kind: 'arc_ring', cx: 28, cy: 28, rOuter: 21.8, rInner: 14.5, a0: 0.42, a1: Math.PI * 1.7, fillDay: '#42484c', fillNight: '#1c2329', stroke: '#d4a853', lw: 0.85, shadow: true },
+            // Острів-Ядро супутника
+            { kind: 'poly', pts: ttHexPts(26, 28, 6.4), fillDay: '#353e42', fillNight: '#1a242c', stroke: '#d4a853', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'rect', x: 24.4, y: 33.2, w: 3.2, h: 9.2, fillDay: '#4c5256', fillNight: '#21282e', stroke: '#9aa4a8', lw: 0.3, railing: true },
+          ],
           walls: [],
-          doors: [{ x: mid, y: mid + (isRing ? 8.0 : 12.8), w: 3.4, horiz: true, label: 'ШЛЮЗ' }],
-          lifts: [{ x: mid, y: isRing ? mid - 16.5 : mid + 5.2, r: 1.8, label: '⇅ СХОДИ' }],
+          doors: [{ x: 26, y: 33.4, w: 3.2, horiz: true, label: 'ШЛЮЗ ЯДРА' }],
+          lifts: [{ x: 27, y: 12.4, r: 1.8, label: '⇅ СХОДИ' }],
           props: [
-            { kind: 'pillar', x: mid - 11, y: mid - 9, r: 1.4 },
-            { kind: 'pillar', x: mid + 11, y: mid - 9, r: 1.4 },
-            { kind: 'pillar', x: mid - 11, y: mid + 9, r: 1.4 },
-            { kind: 'pillar', x: mid + 11, y: mid + 9, r: 1.4 },
-            { kind: 'console', x: mid, y: mid, w: 3.2, h: 3.2 },
-            { kind: 'tree', x: 7, y: 7, r: 2.5 },
-            { kind: 'tree', x: sz - 7, y: sz - 8, r: 2.4 },
+            { kind: 'holo_table', x: 26, y: 28, r: 2.1 },
+            { kind: 'rubble', x: 42, y: 14, r: 2.6 }, { kind: 'rubble', x: 42, y: 38, r: 2.5 },
+            { kind: 'root_mass', x: 10.5, y: 32, r: 3.0 },
+            { kind: 'tree', x: 6.5, y: 46, r: 2.8 }, { kind: 'tree', x: 49, y: 47, r: 2.8 },
+            { kind: 'tree', x: 7, y: 9, r: 2.6 },
+            { kind: 'campfire', x: 30.5, y: 47.5, r: 1.0 },
           ],
-          labels: [
-            { x: mid, y: mid - 4.4, text: 'ЯДРО ПРЕДТЕЧ' },
-            { x: mid, y: sz - 5.2, text: 'ВХІД / МІСТ' },
-          ],
+          labels: [{ x: 26, y: 22.8, text: 'ЯДРО СУПУТНИКА' }, { x: 12, y: 23, text: 'ГАЛЕРЕЯ ДУГИ' }, { x: 45.5, y: 26, text: 'ПРОЛИВ' }],
         },
         {
           id: 'f0',
           levelLabel: 'Ярус −1',
           elevationM: '−12 м',
-          name: 'Затоплений Склеп',
+          name: 'Затоплена Граві-Камера',
+          biome: 'underground',
           ghostBelow: false,
-          rooms: [{ id: 'f0_vault', name: 'Нижнє Сховище', x: 8, y: 8, w: sz - 16, h: sz - 16, unlocked: true }],
+          rooms: [{ id: 'f0_vault', name: 'Нижній Контур', x: 10, y: 10, w: 36, h: 36, unlocked: true }],
           shapes: [
-            { kind: 'rect', x: 0, y: 0, w: sz, h: sz, fillDay: '#10242c', fillNight: '#061016', stroke: 'none', lw: 0 },
-            { kind: 'hex', cx: mid, cy: mid, r: 14, fillDay: '#1d4454', fillNight: '#0d2e3d', stroke: '#d4a853', lw: 0.6 },
-            { kind: 'rect', x: mid - 2.6, y: mid - 12, w: 5.2, h: 24, fillDay: '#353e42', fillNight: '#182127', stroke: '#9aa4a8', lw: 0.3, railing: true },
+            { kind: 'water', cx: 28, cy: 28, r: 22, foam: false },
+            { kind: 'arc_ring', cx: 28, cy: 28, rOuter: 17.5, rInner: 12.2, a0: 0.65, a1: Math.PI * 1.55, fillDay: '#2c363b', fillNight: '#131d24', stroke: '#67e8f9', lw: 0.5 },
+            { kind: 'poly', pts: ttHexPts(26, 28, 7.2), fillDay: '#26343c', fillNight: '#111d24', stroke: '#d4a853', lw: 0.6, tileGrid: true },
           ],
           walls: [],
           doors: [],
-          lifts: [{ x: mid, y: mid + 5.2, r: 1.8, label: '⇅ СХОДИ' }],
+          lifts: [{ x: 26, y: 23.2, r: 1.8, label: '⇅ СХОДИ' }],
           props: [
-            { kind: 'turbine', x: mid - 8, y: mid, r: 2.1 },
-            { kind: 'turbine', x: mid + 8, y: mid, r: 2.1 },
-            { kind: 'cryo_pod', x: mid, y: mid - 8, w: 2.8, h: 1.6 },
+            { kind: 'turbine', x: 15, y: 26, r: 2.1 },
+            { kind: 'cryo_pod', x: 26, y: 31, w: 2.8, h: 1.6 },
           ],
-          labels: [{ x: mid, y: mid + 11.2, text: 'ЗАТОПЛЕНА КАМЕРА' }],
+          labels: [{ x: 26, y: 28, text: 'ГРАВІ-КОТУШКА' }],
         },
       ],
     };
   }
 
-  if (type === 'biodome_medium') {
+  // === 4. ЗАТОПЛЕНІ ШПИЛІ ГЕО-КОТЕЛЬНІ (4 ШЕСТИГРАННИКИ + МІСТКИ НАД ПРІРВОЮ!) ===
+  if (type === 'ruin_hex_spire') {
+    const centers = [
+      { cx: 26, cy: 26, r: 9.2, lbl: 'ГОЛОВНИЙ ШПИЛЬ' },
+      { cx: 12, cy: 33, r: 5.8, lbl: 'ЗАХ. ВЕЖА' },
+      { cx: 40, cy: 32, r: 5.6, lbl: 'СХ. ВЕЖА' },
+      { cx: 28.5, cy: 10.5, r: 5.4, lbl: 'ПН. ВЕЖА' },
+    ];
     return {
       title,
-      archetype: 'Біокупол / Оранжерея (3 яруси)',
+      archetype: '4 Гекса-Шпилі над ущелиною (3 яруси)',
+      biome: 'water_chasm',
+      widthM: 52,
+      heightM: 52,
+      cellSizeM: 2,
+      defaultGrid: 'hex',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 24, y: 46 }, { x: 26, y: 46.5 }, { x: 28, y: 46 }],
+      floors: [
+        {
+          id: 'f2',
+          levelLabel: 'Ярус 2',
+          elevationM: '+20 м',
+          name: 'Верхівки та Ребра Охолодження',
+          biome: 'void',
+          ghostBelow: true,
+          rooms: [{ id: 'f2_spires', name: 'Містки Шпилів', x: 4, y: 4, w: 44, h: 44, unlocked: true }],
+          shapes: [
+            { kind: 'path', pts: [[26, 26], [12, 33]], width: 3.0, color: '#64748b' },
+            { kind: 'path', pts: [[26, 26], [40, 32]], width: 3.0, color: '#64748b' },
+            { kind: 'path', pts: [[26, 26], [28.5, 10.5]], width: 3.0, color: '#64748b' },
+            ...centers.map((c) => ({ kind: 'poly', pts: ttHexPts(c.cx, c.cy, c.r * 0.85), fillDay: '#3e474d', fillNight: '#1a2228', stroke: '#d4a853', lw: 0.55, shadow: true, tileGrid: true })),
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 26, y: 31.2, r: 1.7, label: '⇅ СХОДИ' }],
+          props: [
+            { kind: 'turbine', x: 26, y: 26, r: 2.8 },
+            { kind: 'console', x: 12, y: 33, w: 2.2, h: 1.2 },
+            { kind: 'console', x: 40, y: 32, w: 2.2, h: 1.2 },
+          ],
+          labels: [{ x: 26, y: 19.6, text: 'КОРОНА ШПИЛЯ' }, { x: 12, y: 41.5, text: 'БЕЗОДНЯ (−20 м)', muted: true }],
+        },
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: '4 Вежі над Гео-Прірвою',
+          biome: 'water_chasm',
+          ghostBelow: false,
+          rooms: [
+            { id: 'rm_bridge_in', name: 'Південний Міст', x: 20, y: 36, w: 12, h: 14, unlocked: true },
+            { id: 'rm_hub_hex', name: 'Головна Котельня', poly: ttHexPts(26, 26, 9.2), unlocked: true },
+            { id: 'rm_sat_west', name: 'Західний Шпиль', poly: ttHexPts(12, 33, 5.8), unlocked: false },
+            { id: 'rm_sat_east', name: 'Східний Шпиль (Шлюз II)', poly: ttHexPts(40, 32, 5.6), unlocked: false },
+          ],
+          shapes: [
+            // Південний міст підходу
+            { kind: 'rect', x: 23.2, y: 34, w: 5.6, h: 17, fillDay: '#465056', fillNight: '#212930', stroke: '#9aa4a8', lw: 0.35, railing: true, shadow: true },
+            // 3 підвісні титанові містки між 4 баштами (1:1 з картою!)
+            { kind: 'path', pts: [[26, 26], [12, 33]], width: 3.6, color: '#64748b' },
+            { kind: 'path', pts: [[26, 26], [40, 32]], width: 3.6, color: '#64748b' },
+            { kind: 'path', pts: [[26, 26], [28.5, 10.5]], width: 3.6, color: '#64748b' },
+            ...centers.map((c) => ({ kind: 'poly', pts: ttHexPts(c.cx, c.cy, c.r), fillDay: '#3d464c', fillNight: '#1c242b', stroke: '#d4a853', lw: 0.72, shadow: true, tileGrid: true })),
+            { kind: 'poly', pts: ttHexPts(26, 26, 4.4), fillDay: '#1c4452', fillNight: '#0c3040', stroke: '#67e8f9', lw: 0.45 },
+          ],
+          walls: [],
+          doors: [{ x: 26, y: 34.8, w: 3.4, horiz: true, label: 'ШЛЮЗ' }],
+          lifts: [{ x: 26, y: 31.2, r: 1.7, label: '⇅ СХОДИ' }],
+          props: [
+            { kind: 'turbine', x: 26, y: 26, r: 2.2 },
+            { kind: 'turbine', x: 12, y: 33, r: 1.8 },
+            { kind: 'turbine', x: 40, y: 32, r: 1.8 },
+            { kind: 'console', x: 28.5, y: 10.5, w: 2.4, h: 1.3 },
+          ],
+          labels: centers.map((c) => ({ x: c.cx, y: c.cy + c.r + 2.2, text: c.lbl })),
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус −1',
+          elevationM: '−14 м',
+          name: 'Затоплені Тунелі Сектора II',
+          biome: 'underground',
+          ghostBelow: false,
+          rooms: [{ id: 'f0_sub', name: 'Нижній Колектор', x: 8, y: 8, w: 36, h: 36, unlocked: true }],
+          shapes: [
+            { kind: 'water', cx: 26, cy: 26, r: 22, foam: false },
+            { kind: 'poly', pts: ttHexPts(26, 26, 10.5), fillDay: '#2c363c', fillNight: '#121c24', stroke: '#d4a853', lw: 0.6, tileGrid: true },
+            { kind: 'rect', x: 35, y: 23.8, w: 15, h: 4.4, fillDay: '#353e42', fillNight: '#182127', stroke: '#d4a853', lw: 0.35, railing: true },
+          ],
+          walls: [],
+          doors: [{ x: 49.2, y: 26, w: 3.4, horiz: false, label: 'ДО СЕК. II' }],
+          lifts: [{ x: 26, y: 31.2, r: 1.7, label: '⇅ СХОДИ' }],
+          props: [{ kind: 'cryo_pod', x: 22, y: 24, w: 1.6, h: 2.6 }, { kind: 'crate', x: 30, y: 24, w: 2.0, h: 1.4 }],
+          labels: [{ x: 26, y: 26, text: 'ШЛЮЗ ТЕПЛООБМІНУ' }],
+        },
+      ],
+    };
+  }
+
+  // === 5. ВАГОН МЕТРО (СТАРТОВИЙ ХАБ: ЕСТАКАДА З ОБРИВОМ + МЕБЛЬОВАНИЙ ВАГОН + ТАБІР ВНИЗУ) ===
+  if (type === 'metro_wagon_hub' || type === 'metro_estacada') {
+    return {
+      title,
+      archetype: 'Естакада та Вагон Метро (2 яруси)',
+      biome: 'forest',
+      widthM: 46,
+      heightM: 30,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 18, y: 15 }, { x: 21, y: 15 }, { x: 24, y: 15 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '+9 м',
+          name: 'Естакада і Вагон Метро',
+          biome: 'forest',
+          ghostBelow: true,
+          rooms: [
+            { id: 'rm_wagon', name: 'Салон Вагона Метро', x: 9, y: 11.5, w: 25, h: 7, unlocked: true },
+            { id: 'rm_rail_end', name: 'Обірваний Край Моста', x: 34, y: 9, w: 10, h: 12, unlocked: false },
+          ],
+          shapes: [
+            // Обірвана естакада (1:1 з картою)
+            { kind: 'poly', pts: [[1, 9.5], [39.5, 9.5], [42.8, 12.8], [38.2, 16.5], [41.5, 20.5], [1, 20.5]], fillDay: '#3e464a', fillNight: '#1c2328', stroke: '#94a3b8', lw: 0.45, shadow: true },
+            { kind: 'path', pts: [[1, 12.8], [39.5, 12.8]], width: 0.35, color: '#cbd5e1' },
+            { kind: 'path', pts: [[1, 17.2], [38.5, 17.2]], width: 0.35, color: '#cbd5e1' },
+            // Кузов вагона метро
+            { kind: 'rect', x: 9.5, y: 11.8, w: 24, h: 6.4, fillDay: '#cfd6d8', fillNight: '#273842', stroke: '#34d399', lw: 0.55, shadow: true },
+            { kind: 'rect', x: 10.6, y: 12.5, w: 21.8, h: 5.0, fillDay: '#26323a', fillNight: '#121d26', stroke: '#94a3b8', lw: 0.2 },
+            { kind: 'rect', x: 31.2, y: 12.6, w: 2.0, h: 4.8, fillDay: '#3b4a52', fillNight: '#1c2a32', stroke: '#fbbf24', lw: 0.25 },
+          ],
+          walls: [],
+          doors: [
+            { x: 16.5, y: 11.8, w: 2.2, horiz: true, label: 'ДВЕРІ' },
+            { x: 26.5, y: 18.2, w: 2.2, horiz: true, label: 'ДВЕРІ' },
+          ],
+          lifts: [{ x: 16.5, y: 20.8, r: 1.4, label: '⇅ ТРОС' }],
+          props: [
+            { kind: 'bench', x: 15, y: 13.3, w: 4.5, h: 0.9 },
+            { kind: 'bench', x: 23.5, y: 13.3, w: 4.5, h: 0.9 },
+            { kind: 'bench', x: 15, y: 16.7, w: 4.5, h: 0.9 },
+            { kind: 'crate', x: 24.5, y: 16.2, w: 1.4, h: 1.1 },
+            { kind: 'console', x: 32.1, y: 15, w: 1.1, h: 2.8 },
+            { kind: 'rubble', x: 40.5, y: 15, r: 1.8 },
+          ],
+          labels: [{ x: 20.5, y: 15, text: 'ВАГОН МЕТРО' }, { x: 31.8, y: 10.6, text: 'КАБІНА' }, { x: 22, y: 4.8, text: 'ЛІСОВА ГАЛЯВИНА ВНИЗУ (−9 м)', muted: true }],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус 0',
+          elevationM: '0 м',
+          name: 'Табір під Опорами',
+          biome: 'forest',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_ground', name: 'Галявина під Естакадою', x: 1, y: 1, w: 44, h: 28, unlocked: true }],
+          shapes: [
+            { kind: 'rect', x: 1, y: 11.8, w: 40, h: 6.4, fillDay: 'rgba(8,14,18,0.4)', fillNight: 'rgba(0,0,0,0.55)', stroke: 'rgba(148,163,184,0.2)', lw: 0.18 },
+            { kind: 'path', pts: [[0, 24], [14, 22], [24, 24], [46, 20]], width: 2.4, color: 'rgba(218, 206, 178, 0.36)' },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 16.5, y: 20.8, r: 1.4, label: '⇅ ТРОС' }],
+          props: [
+            { kind: 'pillar', x: 9, y: 15, r: 1.4 }, { kind: 'pillar', x: 22, y: 15, r: 1.4 }, { kind: 'pillar', x: 35, y: 15, r: 1.4 },
+            { kind: 'campfire', x: 22, y: 23.2, r: 1.2 },
+            { kind: 'crate', x: 19.2, y: 23.8, w: 1.5, h: 1.1 },
+            { kind: 'rubble', x: 40.5, y: 15, r: 2.3 },
+            { kind: 'tree', x: 6, y: 5.5, r: 2.5 }, { kind: 'tree', x: 37, y: 5, r: 2.3 },
+            { kind: 'tree', x: 7, y: 25, r: 2.6 }, { kind: 'tree', x: 39, y: 24.5, r: 2.5 },
+          ],
+          labels: [{ x: 22, y: 26.8, text: 'ТАБІР ДОСЛІДНИКІВ' }, { x: 22, y: 15, text: 'ТІНЬ ЕСТАКАДИ', muted: true }],
+        },
+      ],
+    };
+  }
+
+  // === 6. РЕБРА МЕГАМАШИНИ ПРЕДТЕЧ (5 ПАР ДУГ-РЕБЕР У ТРАНШЕЇ) ===
+  if (type === 'ruin_megamachine_ribs') {
+    const ribShapes = [10, 16, 22, 28, 34].map((rx, idx) => ({
+      kind: 'rect', x: rx - 1.2, y: 7 + Math.abs(idx - 2) * 1.4, w: 2.4, h: 20 - Math.abs(idx - 2) * 2.8, fillDay: '#5c6468', fillNight: '#283036', stroke: '#cbd5e1', lw: 0.35, shadow: true,
+    }));
+    return {
+      title,
+      archetype: 'Скелет Мегамашини (2 яруси)',
+      biome: 'forest',
+      widthM: 46,
+      heightM: 34,
+      cellSizeM: 1.5,
+      defaultGrid: 'hex',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 5, y: 17 }, { x: 7, y: 16 }, { x: 7, y: 18 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Траншея 5 Титанових Ребер',
+          biome: 'forest',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_trench', name: 'Грудний Розлом', x: 4, y: 5, w: 38, h: 24, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: [[4, 17], [12, 9], [36, 9], [42, 17], [36, 25], [12, 25]], fillDay: '#26302d', fillNight: '#0d1517', stroke: '#6c7478', lw: 0.45 },
+            { kind: 'rect', x: 6, y: 15.6, w: 34, h: 2.8, fillDay: '#424a4e', fillNight: '#1c2328', stroke: '#d4a853', lw: 0.35 },
+            ...ribShapes,
+          ],
+          walls: [],
+          doors: [{ x: 38, y: 17, w: 3.0, horiz: false, label: 'ЧЕРЕП-ЛЮК' }],
+          lifts: [{ x: 34.5, y: 17, r: 1.6, label: '⇅ ЛЮК' }],
+          props: [
+            { kind: 'console', x: 22, y: 17, w: 2.4, h: 1.4 },
+            { kind: 'rubble', x: 13, y: 12, r: 1.8 }, { kind: 'rubble', x: 26, y: 22, r: 1.8 },
+            { kind: 'tree', x: 6, y: 6, r: 2.4 }, { kind: 'tree', x: 40, y: 28, r: 2.6 },
+          ],
+          labels: [{ x: 22, y: 28.8, text: 'ХРЕБЕТ МЕГАМАШИНИ' }, { x: 39, y: 12.2, text: 'ЛЮК СХОВИЩА' }],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус −1',
+          elevationM: '−9 м',
+          name: 'Ядро Мегамашини',
+          biome: 'underground',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_core', name: 'Камера Торса', x: 10, y: 8, w: 26, h: 18, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: ttHexPts(23, 17, 10.5, 0), fillDay: '#2d353a', fillNight: '#12181e', stroke: '#d4a853', lw: 0.6, tileGrid: true },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 30, y: 17, r: 1.6, label: '⇅ ЛЮК' }],
+          props: [{ kind: 'turbine', x: 20, y: 17, r: 2.6 }, { kind: 'crate', x: 25, y: 13, w: 2.0, h: 1.4 }],
+          labels: [{ x: 20, y: 22.8, text: 'СХЕМА ЖИВЛЕННЯ' }],
+        },
+      ],
+    };
+  }
+
+  // === 7. КРІО-СКЛЕП ПІД КОРІННЯМ (СКЕЛЬНИЙ ПОРТАЛ + ЗАМОРОЖЕНІ КРІО-ЗАЛИ) ===
+  if (type === 'ruin_cryo_vault') {
+    return {
+      title,
+      archetype: 'Кріо-Склеп у скелі (2 яруси)',
+      biome: 'cliff',
+      widthM: 40,
+      heightM: 38,
+      cellSizeM: 1.5,
+      defaultGrid: 'hex',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 18, y: 32 }, { x: 20, y: 33 }, { x: 22, y: 32 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Корінний Портал Склепу',
+          biome: 'cliff',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_fore', name: 'Морозний Вхід', x: 4, y: 4, w: 32, h: 30, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: [[0, 0], [40, 0], [40, 14], [30, 16], [20, 12], [10, 16], [0, 13]], fillDay: '#4c5250', fillNight: '#1c2428', stroke: '#333b3e', lw: 0.6, shadow: true },
+            { kind: 'circle', cx: 20, cy: 23, r: 8.5, fillDay: 'rgba(148, 210, 238, 0.34)', fillNight: 'rgba(56, 189, 248, 0.2)', stroke: '#7dd3fc', lw: 0.3 },
+            { kind: 'poly', pts: ttHexPts(20, 15.5, 5.2), fillDay: '#324450', fillNight: '#12222c', stroke: '#7dd3fc', lw: 0.65, shadow: true },
+          ],
+          walls: [],
+          doors: [{ x: 20, y: 20.2, w: 3.4, horiz: true, label: 'ГЕРМОШЛЮЗ' }],
+          lifts: [{ x: 20, y: 15.5, r: 1.7, label: '⇅ ЛІФТ' }],
+          props: [
+            { kind: 'root_mass', x: 14.5, y: 15.5, r: 2.8 },
+            { kind: 'root_mass', x: 25.5, y: 14.8, r: 2.6 },
+            { kind: 'rubble', x: 12, y: 26, r: 1.8 },
+            { kind: 'tree', x: 5, y: 29, r: 2.6 }, { kind: 'tree', x: 35, y: 28, r: 2.7 },
+          ],
+          labels: [{ x: 20, y: 7.5, text: 'СКЕЛЬНИЙ УСТУП' }, { x: 20, y: 25.8, text: 'ІНЕЙ ТА ПАМОРОЗЬ' }],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус −1',
+          elevationM: '−10 м',
+          name: 'Гексагональна Кріо-Зала',
+          biome: 'underground',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_cryo', name: 'Стазис-Комплекс', circle: { cx: 20, cy: 19, r: 15 }, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: ttHexPts(20, 19, 13.5), fillDay: '#223844', fillNight: '#0d1c26', stroke: '#7dd3fc', lw: 0.65, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(20, 19, 5.5), fillDay: '#18303d', fillNight: '#0a1620', stroke: '#d4a853', lw: 0.45 },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 20, y: 15.5, r: 1.6, label: '⇅ ЛІФТ' }],
+          props: [
+            { kind: 'cryo_pod', x: 12, y: 16, w: 1.6, h: 2.6 }, { kind: 'cryo_pod', x: 12, y: 22, w: 1.6, h: 2.6 },
+            { kind: 'cryo_pod', x: 28, y: 16, w: 1.6, h: 2.6 }, { kind: 'cryo_pod', x: 28, y: 22, w: 1.6, h: 2.6 },
+            { kind: 'console', x: 20, y: 20.5, w: 2.8, h: 1.4 },
+          ],
+          labels: [{ x: 20, y: 28.5, text: 'КАПСУЛИ СТАЗИСУ' }],
+        },
+      ],
+    };
+  }
+
+  // === 8. ЗАРОСЛИЙ РЕТРАНСЛЯТОР ШЛЮЗУ (ТРИКУТНИЙ ПІЛОН + ПОВАЛЕНА ТАРІЛКА) ===
+  if (type === 'ruin_relay_pylon') {
+    return {
+      title,
+      archetype: 'Триангулярний Ретранслятор (2 яруси)',
+      biome: 'cliff',
+      widthM: 42,
+      heightM: 42,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 19, y: 34 }, { x: 21, y: 35 }, { x: 23, y: 34 }],
+      floors: [
+        {
+          id: 'f2',
+          levelLabel: 'Ярус 2',
+          elevationM: '+22 м',
+          name: 'Ферма Антени й Маячок',
+          biome: 'void',
+          ghostBelow: true,
+          rooms: [{ id: 'rm_top', name: 'Передавач', x: 12, y: 12, w: 18, h: 18, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: ttHexPts(21, 21, 6.2), fillDay: '#3e464a', fillNight: '#1c242a', stroke: '#d4a853', lw: 0.6, shadow: true },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 21, y: 24.4, r: 1.5, label: '⇅ ДРАБ.' }],
+          props: [{ kind: 'beacon_core', x: 21, y: 20, r: 1.8 }, { kind: 'console', x: 21, y: 16.8, w: 2.2, h: 1.2 }],
+          labels: [{ x: 21, y: 12.6, text: 'СИГНАЛ ДО ГЕЛІОС-04' }],
+        },
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Опори та Повалена Тарілка',
+          biome: 'cliff',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_base', name: 'База Ретранслятора', x: 2, y: 2, w: 38, h: 38, unlocked: true }],
+          shapes: [
+            { kind: 'path', pts: [[21, 21], [21, 8]], width: 1.2, color: '#94a3b8' },
+            { kind: 'path', pts: [[21, 21], [10, 29]], width: 1.2, color: '#94a3b8' },
+            { kind: 'path', pts: [[21, 21], [32, 29]], width: 1.2, color: '#94a3b8' },
+            { kind: 'rect', x: 18.5, y: 5.5, w: 5, h: 5, fillDay: '#3b444a', fillNight: '#1a2228', stroke: '#d4a853', lw: 0.4, shadow: true },
+            { kind: 'rect', x: 7.5, y: 26.5, w: 5, h: 5, fillDay: '#3b444a', fillNight: '#1a2228', stroke: '#d4a853', lw: 0.4, shadow: true },
+            { kind: 'rect', x: 29.5, y: 26.5, w: 5, h: 5, fillDay: '#3b444a', fillNight: '#1a2228', stroke: '#d4a853', lw: 0.4, shadow: true },
+            // Повалена параболічна тарілка
+            { kind: 'circle', cx: 31, cy: 14, r: 5.8, fillDay: '#9aa4a8', fillNight: '#2c3840', stroke: '#64748b', lw: 0.55, shadow: true },
+            { kind: 'poly', pts: ttHexPts(21, 21, 5.4), fillDay: '#424c52', fillNight: '#1d262d', stroke: '#d4a853', lw: 0.65, shadow: true, tileGrid: true },
+          ],
+          walls: [],
+          doors: [{ x: 21, y: 25.8, w: 2.8, horiz: true, label: 'ПУЛЬТ' }],
+          lifts: [{ x: 21, y: 22.8, r: 1.5, label: '⇅ ДРАБ.' }],
+          props: [
+            { kind: 'console', x: 21, y: 19.2, w: 2.6, h: 1.3 },
+            { kind: 'rubble', x: 26, y: 18, r: 1.8 },
+            { kind: 'tree', x: 6, y: 10, r: 2.5 }, { kind: 'tree', x: 36, y: 36, r: 2.6 },
+          ],
+          labels: [{ x: 31, y: 14, text: 'ТАРІЛКА' }, { x: 21, y: 3.4, text: 'ЯКІР ПН' }],
+        },
+      ],
+    };
+  }
+
+  // === 9. ГЕКСАГОНАЛЬНИЙ КОЛОДЯЗЬ ПАМʼЯТІ (3 КОНЦЕНТРИЧНІ ШАХТИ) ===
+  if (type === 'ruin_memory_well') {
+    return {
+      title,
+      archetype: 'Колодязь Памʼяті (3 яруси вглиб)',
+      biome: 'forest',
+      widthM: 38,
+      heightM: 38,
+      cellSizeM: 1.5,
+      defaultGrid: 'hex',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 17, y: 32 }, { x: 19, y: 33 }, { x: 21, y: 32 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 0',
+          elevationM: '0 м',
+          name: 'Зовнішній Край Провалу',
+          biome: 'forest',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_rim', name: 'Рунова Тераса', x: 2, y: 2, w: 34, h: 34, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: ttHexPts(19, 19, 13.5), fillDay: '#465256', fillNight: '#1c2830', stroke: '#7dd3fc', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(19, 19, 9.2), fillDay: '#1c2830', fillNight: '#0c141c', stroke: '#d4a853', lw: 0.5 },
+            { kind: 'poly', pts: ttHexPts(19, 19, 5.2), fillDay: '#070e14', fillNight: '#03060a', stroke: '#67e8f9', lw: 0.35 },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 19, y: 11.4, r: 1.6, label: '⇅ СХОДИ' }],
+          props: [
+            { kind: 'pillar', x: 8, y: 12, r: 1.2 }, { kind: 'pillar', x: 30, y: 12, r: 1.2 },
+            { kind: 'tree', x: 5, y: 31, r: 2.6 }, { kind: 'tree', x: 33, y: 30, r: 2.5 },
+          ],
+          labels: [{ x: 19, y: 19, text: 'ШАХТА (−24 м)', muted: true }, { x: 19, y: 31.2, text: 'ГВИНТОВИЙ СПУСК' }],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус −1',
+          elevationM: '−12 м',
+          name: 'Галерея Відлуння',
+          biome: 'underground',
+          ghostBelow: true,
+          rooms: [{ id: 'rm_mid', name: 'Проміжний Карниз', circle: { cx: 19, cy: 19, r: 12 }, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: ttHexPts(19, 19, 11.5), fillDay: '#2c3a42', fillNight: '#121d26', stroke: '#7dd3fc', lw: 0.55, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(19, 19, 6.2), fillDay: '#081018', fillNight: '#03060a', stroke: '#d4a853', lw: 0.4 },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 19, y: 10.6, r: 1.6, label: '⇅ СХОДИ' }],
+          props: [{ kind: 'console', x: 11.4, y: 19, w: 1.8, h: 2.2 }, { kind: 'console', x: 26.6, y: 19, w: 1.8, h: 2.2 }],
+          labels: [{ x: 19, y: 19, text: 'ПРОСТІР (−12 м)', muted: true }],
+        },
+        {
+          id: 'fb',
+          levelLabel: 'Ярус −2',
+          elevationM: '−24 м',
+          name: 'Термінал Голосів',
+          biome: 'underground',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_bot', name: 'Затоплене Дно', circle: { cx: 19, cy: 19, r: 10 }, unlocked: true }],
+          shapes: [
+            { kind: 'water', cx: 19, cy: 19, r: 10.2, foam: true },
+            { kind: 'poly', pts: ttHexPts(19, 19, 5.2), fillDay: '#2c3a42', fillNight: '#111e28', stroke: '#67e8f9', lw: 0.55, tileGrid: true },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 19, y: 15.2, r: 1.5, label: '⇅ СХОДИ' }],
+          props: [{ kind: 'stela_obelisk', x: 19, y: 19, r: 2.0 }],
+          labels: [{ x: 19, y: 23.2, text: 'ЗАПИС ГОЛОСУ' }],
+        },
+      ],
+    };
+  }
+
+  // === 10. СТЕЛА ПЕРШОМОВИ «АЛЬФА-1» ===
+  if (type === 'stela_plaza') {
+    return {
+      title,
+      archetype: 'Амфітеатр Стели Першомови',
+      biome: 'forest',
       widthM: 36,
       heightM: 36,
       cellSizeM: 1.5,
       defaultGrid: 'square',
       defaultFloorId: 'f1',
-      spawnPoints: [
-        { x: 16.5, y: 31 },
-        { x: 18.5, y: 31 },
-        { x: 19.5, y: 29.5 },
+      spawnPoints: [{ x: 16, y: 30 }, { x: 18, y: 31 }, { x: 20, y: 30 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 0',
+          elevationM: '0 м',
+          name: 'Амфітеатр Перекладу',
+          biome: 'forest',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_all', name: 'Камʼяна Площа', x: 2, y: 2, w: 32, h: 32, unlocked: true }],
+          shapes: [
+            { kind: 'path', pts: [[18, 36], [18, 28]], width: 4.5, color: 'rgba(218, 206, 178, 0.42)' },
+            { kind: 'circle', cx: 18, cy: 18, r: 12.2, fillDay: '#4c5452', fillNight: '#1a262c', stroke: '#d4a853', lw: 0.65, shadow: true },
+            { kind: 'circle', cx: 18, cy: 18, r: 8.4, fillDay: '#3d4648', fillNight: '#131d24', stroke: '#67e8f9', lw: 0.35 },
+            { kind: 'spokes', cx: 18, cy: 18, r: 12.2, count: 8, color: 'rgba(235,230,218,0.16)' },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [],
+          props: [
+            { kind: 'stela_obelisk', x: 18, y: 18, r: 2.6 },
+            { kind: 'pillar', x: 10.5, y: 10.5, r: 1.2 }, { kind: 'pillar', x: 25.5, y: 10.5, r: 1.2 },
+            { kind: 'pillar', x: 10.5, y: 25.5, r: 1.2 }, { kind: 'pillar', x: 25.5, y: 25.5, r: 1.2 },
+            { kind: 'tree', x: 4.5, y: 6, r: 2.6 }, { kind: 'tree', x: 31.5, y: 6, r: 2.5 },
+            { kind: 'tree', x: 5, y: 30, r: 2.4 }, { kind: 'tree', x: 31, y: 31, r: 2.6 },
+          ],
+          labels: [{ x: 18, y: 22.8, text: 'СТЕЛА «АЛЬФА-1»' }],
+        },
       ],
+    };
+  }
+
+  // === 11. ДЖЕРЕЛО СМАРАГДОВОЇ АУРИ ===
+  if (type === 'crystal_spring') {
+    return {
+      title,
+      archetype: 'Травертинові Ставки та Аура-Кристали',
+      biome: 'forest',
+      widthM: 38,
+      heightM: 34,
+      cellSizeM: 1.5,
+      defaultGrid: 'hex',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 16, y: 28 }, { x: 18, y: 29 }, { x: 20, y: 28 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 0',
+          elevationM: '0 м',
+          name: 'Грот Живих Кристалів',
+          biome: 'forest',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_spring', name: 'Смарагдова Лагуна', x: 2, y: 2, w: 34, h: 30, unlocked: true }],
+          shapes: [
+            { kind: 'water', cx: 15, cy: 14, r: 9.2, foam: true },
+            { kind: 'water', cx: 25, cy: 19, r: 7.4, foam: true },
+            { kind: 'water', cx: 15, cy: 23, r: 5.4, foam: true },
+            { kind: 'circle', cx: 19, cy: 17, r: 2.6, fillDay: '#52625e', fillNight: '#20302e', stroke: '#99f6e4', lw: 0.3, shadow: true },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [],
+          props: [
+            { kind: 'crystal_cluster', x: 14, y: 12, r: 2.1 },
+            { kind: 'crystal_cluster', x: 26, y: 18.5, r: 2.2 },
+            { kind: 'crystal_cluster', x: 15, y: 23.5, r: 1.7 },
+            { kind: 'tree', x: 5.5, y: 7, r: 2.8 }, { kind: 'tree', x: 32, y: 7, r: 2.6 },
+            { kind: 'tree', x: 5.5, y: 28, r: 2.7 }, { kind: 'tree', x: 32.5, y: 28, r: 2.6 },
+          ],
+          labels: [{ x: 15, y: 7.8, text: 'ВЕРХНЯ ЧАША' }, { x: 25, y: 24.5, text: 'АУРА-КРИСТАЛИ' }],
+        },
+      ],
+    };
+  }
+
+  // === 12. ДЕПО ДРОНІВ-САДІВНИКІВ (АНГАР «E-44») ===
+  if (type === 'drone_depot') {
+    return {
+      title,
+      archetype: 'Ангар «E-44» та Депо (2 яруси)',
+      biome: 'forest',
+      widthM: 44,
+      heightM: 38,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 20, y: 33 }, { x: 22, y: 33.5 }, { x: 24, y: 33 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Перон «E-44» і Ангар',
+          biome: 'forest',
+          ghostBelow: false,
+          rooms: [
+            { id: 'rm_apron', name: 'Зарядний Перон', x: 6, y: 20, w: 32, h: 15, unlocked: true },
+            { id: 'rm_hangar', name: 'Ангар «E-44»', x: 8, y: 5, w: 28, h: 15, unlocked: true },
+            { id: 'rm_office', name: 'Кімната Контролю', x: 28, y: 5, w: 8, h: 7, unlocked: false },
+          ],
+          shapes: [
+            { kind: 'rect', x: 6, y: 20, w: 32, h: 14, fillDay: '#525c5e', fillNight: '#1d252a', stroke: '#94a3b8', lw: 0.4, tileGrid: true, shadow: true },
+            { kind: 'rect', x: 8, y: 5, w: 28, h: 15, fillDay: '#354046', fillNight: '#141d24', stroke: '#d4a853', lw: 0.6, tileGrid: true, shadow: true },
+            { kind: 'rect', x: 28, y: 5, w: 8, h: 7, fillDay: '#2a363e', fillNight: '#111a20', stroke: '#67e8f9', lw: 0.4 },
+          ],
+          walls: [{ x1: 28, y1: 5, x2: 28, y2: 12 }, { x1: 28, y1: 12, x2: 36, y2: 12 }],
+          doors: [{ x: 22, y: 20, w: 6.5, horiz: true, label: 'ВОРОТА E-44' }],
+          lifts: [{ x: 11.5, y: 8.5, r: 1.5, label: '⇅ ПІДВАЛ' }],
+          props: [
+            { kind: 'automaton', x: 13.5, y: 26, r: 1.9 },
+            { kind: 'automaton', x: 22, y: 26, r: 1.9 },
+            { kind: 'automaton', x: 30.5, y: 26, r: 1.9 },
+            { kind: 'console', x: 32, y: 8.5, w: 2.6, h: 1.3 },
+            { kind: 'crate', x: 13, y: 15, w: 2.0, h: 1.4 },
+            { kind: 'crate', x: 16, y: 15, w: 2.0, h: 1.4 },
+            { kind: 'tree', x: 3, y: 9, r: 2.4 }, { kind: 'tree', x: 41, y: 31, r: 2.5 },
+          ],
+          labels: [{ x: 20, y: 11, text: 'АНГАР «E-44»' }, { x: 22, y: 31, text: 'ЗАРЯДНИЙ МАЙДАНЧИК' }],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус −1',
+          elevationM: '−5 м',
+          name: 'Акумуляторний Підвал',
+          biome: 'underground',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_bat', name: 'Секція Живлення', x: 9, y: 9, w: 26, h: 20, unlocked: true }],
+          shapes: [{ kind: 'rect', x: 9, y: 9, w: 26, h: 20, fillDay: '#222e34', fillNight: '#0d151c', stroke: '#eab308', lw: 0.55, tileGrid: true }],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 12.5, y: 12.5, r: 1.5, label: '⇅ ПІДВАЛ' }],
+          props: [{ kind: 'turbine', x: 22, y: 19, r: 2.6 }, { kind: 'console', x: 29, y: 19, w: 2.4, h: 1.4 }],
+          labels: [{ x: 22, y: 25.5, text: 'ШИНА ЗАРЯДУ ДРОНІВ' }],
+        },
+      ],
+    };
+  }
+
+  // === 13. ОГЛЯДОВИЙ МІСТ АКВЕДУКА (2 ЯРУСИ НАД УЩЕЛИНОЮ РІЧКИ) ===
+  if (type === 'aqueduct_bridge') {
+    return {
+      title,
+      archetype: 'Дворівневий Міст Акведука (2 яруси)',
+      biome: 'water_chasm',
+      widthM: 52,
+      heightM: 32,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 4, y: 16 }, { x: 6, y: 14.5 }, { x: 6, y: 17.5 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '+16 м',
+          name: 'Монорейка й Оглядовий Бастіон',
+          biome: 'water_chasm',
+          ghostBelow: true,
+          rooms: [{ id: 'rm_deck', name: 'Верхній Настил Моста', x: 1, y: 10, w: 50, h: 12, unlocked: true }],
+          shapes: [
+            { kind: 'rect', x: 0, y: 11.2, w: 52, h: 9.6, fillDay: '#5c6668', fillNight: '#212b32', stroke: '#cbd5e1', lw: 0.45, railing: true, shadow: true },
+            { kind: 'poly', pts: ttHexPts(26, 16, 6.2), fillDay: '#465256', fillNight: '#1c2a32', stroke: '#d4a853', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'path', pts: [[0, 14.2], [52, 14.2]], width: 0.35, color: '#e2e8f0' },
+            { kind: 'path', pts: [[0, 17.8], [52, 17.8]], width: 0.35, color: '#e2e8f0' },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 26, y: 16, r: 1.7, label: '⇅ СХОДИ' }],
+          props: [{ kind: 'pillar', x: 12, y: 12.2, r: 0.9 }, { kind: 'pillar', x: 40, y: 19.8, r: 0.9 }, { kind: 'crate', x: 22.8, y: 13.8, w: 1.4, h: 1.1 }],
+          labels: [{ x: 26, y: 8.2, text: 'БАСТІОН АКВЕДУКА' }, { x: 10, y: 26, text: 'СМАРАГДОВИЙ ПОТІК (−16 м)', muted: true }],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус 0',
+          elevationM: '0 м',
+          name: 'Жолоб Води й Опори',
+          biome: 'water_chasm',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_river', name: 'Річкова Ущелина', x: 1, y: 1, w: 50, h: 30, unlocked: true }],
+          shapes: [
+            { kind: 'rect', x: 0, y: 13.2, w: 52, h: 5.6, fillDay: '#328ea8', fillNight: '#12546e', stroke: '#99f6e4', lw: 0.35 },
+            { kind: 'poly', pts: ttHexPts(26, 16, 4.6), fillDay: '#465256', fillNight: '#1c2a32', stroke: '#d4a853', lw: 0.5 },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 26, y: 16, r: 1.7, label: '⇅ СХОДИ' }],
+          props: [{ kind: 'pillar', x: 11, y: 16, r: 1.5 }, { kind: 'pillar', x: 41, y: 16, r: 1.5 }],
+          labels: [{ x: 16, y: 16, text: 'ЖОЛОБ АКВЕДУКА' }],
+        },
+      ],
+    };
+  }
+
+  // === 14. ПІВНІЧНИЙ ДРЕНАЖНИЙ ПІРС (МОРЕ, ХВИЛЕРІЗИ Й ДВІ ТУРБІНИ) ===
+  if (type === 'drainage_pier') {
+    return {
+      title,
+      archetype: 'Північний Пірс і Турбіни (2 яруси)',
+      biome: 'ocean_shore',
+      widthM: 44,
+      heightM: 44,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 20, y: 38 }, { x: 22, y: 39 }, { x: 24, y: 38 }],
+      floors: [
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Хвилерізи та Водозабір',
+          biome: 'ocean_shore',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_pier', name: 'Пірс і Причал', x: 4, y: 4, w: 36, h: 36, unlocked: true }],
+          shapes: [
+            // Південний скельний берег
+            { kind: 'poly', pts: [[0, 31], [44, 30], [44, 44], [0, 44]], fillDay: '#4c5450', fillNight: '#1c2426', stroke: '#8c948c', lw: 0.4 },
+            // Т-подібний титановий пірс (1:1 з картою!)
+            { kind: 'rect', x: 16.5, y: 8, w: 11, h: 26, fillDay: '#5c6668', fillNight: '#202e36', stroke: '#cbd5e1', lw: 0.5, shadow: true, tileGrid: true },
+            { kind: 'rect', x: 5, y: 7, w: 34, h: 6.2, fillDay: '#5c6668', fillNight: '#202e36', stroke: '#cbd5e1', lw: 0.5, shadow: true, tileGrid: true },
+            // 2 шахти турбін
+            { kind: 'water', cx: 10.5, cy: 10.1, r: 4.2, foam: true },
+            { kind: 'water', cx: 33.5, cy: 10.1, r: 4.2, foam: true },
+            // Кранова балка
+            { kind: 'rect', x: 15.5, y: 19.5, w: 13, h: 2.2, fillDay: '#b48b42', fillNight: '#685024', stroke: '#f5dfaa', lw: 0.35 },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 22, y: 14.5, r: 1.5, label: '⇅ ШЛЮЗ' }],
+          props: [
+            { kind: 'turbine', x: 10.5, y: 10.1, r: 3.1 },
+            { kind: 'turbine', x: 33.5, y: 10.1, r: 3.1 },
+            { kind: 'crate', x: 19, y: 27, w: 2.0, h: 1.3 },
+            { kind: 'tree', x: 5, y: 37, r: 2.4 }, { kind: 'tree', x: 39, y: 37, r: 2.3 },
+          ],
+          labels: [{ x: 22, y: 4.5, text: 'ПІВНІЧНЕ МОРЕ КОВЧЕГА', muted: true }, { x: 22, y: 37, text: 'СЛІДИ ЧОВНА' }],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус −1',
+          elevationM: '−7 м',
+          name: 'Підводні Канали Роторів',
+          biome: 'underground',
+          ghostBelow: false,
+          rooms: [{ id: 'rm_sub', name: 'Шлюз Турбін', x: 6, y: 8, w: 32, h: 22, unlocked: true }],
+          shapes: [
+            { kind: 'water', cx: 22, cy: 19, r: 16, foam: false },
+            { kind: 'rect', x: 17.5, y: 10, w: 9, h: 18, fillDay: '#354046', fillNight: '#152028', stroke: '#67e8f9', lw: 0.45 },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 22, y: 14.5, r: 1.5, label: '⇅ ШЛЮЗ' }],
+          props: [{ kind: 'turbine', x: 11, y: 14, r: 2.6 }, { kind: 'turbine', x: 33, y: 14, r: 2.6 }],
+          labels: [{ x: 22, y: 24, text: 'ШЛЮЗОВА КАМЕРА' }],
+        },
+      ],
+    };
+  }
+
+  // === 15. ТРІЩИНА КАРАНТИННОГО ПЕРИМЕТРА (РОЗДЕРТА СТІНА + БАГРЯНИЙ РОЗЛОМ) ===
+  if (type === 'perimeter_breach') {
+    return {
+      title,
+      archetype: 'Розколотий Барʼєр Периметра (2 яруси)',
+      biome: 'mutation',
+      widthM: 46,
+      heightM: 42,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 36, y: 31 }, { x: 38, y: 33 }, { x: 34, y: 33 }],
+      floors: [
+        {
+          id: 'f2',
+          levelLabel: 'Ярус 2',
+          elevationM: '+12 м',
+          name: 'Гребінь Розірваної Стіни',
+          biome: 'void',
+          ghostBelow: true,
+          rooms: [{ id: 'rm_wall', name: 'Верхній Бастіон', x: 4, y: 4, w: 38, h: 34, unlocked: true }],
+          shapes: [
+            { kind: 'poly', pts: [[2, 30], [16, 20], [18, 24], [4, 34]], fillDay: '#4b555c', fillNight: '#20262c', stroke: '#cbd5e1', lw: 0.45, railing: true, shadow: true },
+            { kind: 'poly', pts: [[26, 12], [41, 2], [44, 6], [29, 16]], fillDay: '#4b555c', fillNight: '#20262c', stroke: '#cbd5e1', lw: 0.45, railing: true, shadow: true },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 32, y: 11, r: 1.5, label: '⇅ СХОДИ' }],
+          props: [{ kind: 'rubble', x: 18, y: 20, r: 2.2 }, { kind: 'rubble', x: 25, y: 15, r: 2.2 }],
+          labels: [{ x: 22, y: 19, text: 'БАГРЯНИЙ ПРОВАЛ (−12 м)', muted: true }],
+        },
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Пролом у Сектор VIII',
+          biome: 'mutation',
+          ghostBelow: false,
+          rooms: [
+            { id: 'rm_east', name: 'Сторона Карантинних Садів', x: 22, y: 16, w: 22, h: 24, unlocked: true },
+            { id: 'rm_west', name: 'Межа Іскажоних Джунглів', x: 2, y: 2, w: 22, h: 22, unlocked: false },
+          ],
+          shapes: [
+            // Багряна зона розлому (1:1 з картою!)
+            { kind: 'circle', cx: 22, cy: 19, r: 9.2, fillDay: 'rgba(190, 62, 82, 0.36)', fillNight: 'rgba(244, 63, 94, 0.25)', stroke: '#f43f5e', lw: 0.45 },
+            // Дві частини розірваної діагональної стіни
+            { kind: 'poly', pts: [[1, 31], [16, 20], [18.5, 23.5], [3.5, 34.5]], fillDay: '#465056', fillNight: '#20262c', stroke: '#94a3b8', lw: 0.55, shadow: true },
+            { kind: 'poly', pts: [[26, 12], [41.5, 1.5], [44, 5], [28.5, 15.5]], fillDay: '#465056', fillNight: '#20262c', stroke: '#94a3b8', lw: 0.55, shadow: true },
+            { kind: 'path', pts: [[18, 25], [21.5, 20.5], [20.5, 16], [26, 12.5]], width: 1.4, color: '#fda4af' },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 32, y: 11, r: 1.5, label: '⇅ СХОДИ' }],
+          props: [
+            { kind: 'rubble', x: 18, y: 24, r: 2.0 }, { kind: 'rubble', x: 25, y: 15, r: 2.0 },
+            { kind: 'tree', x: 8, y: 9, r: 2.8 }, { kind: 'tree', x: 36, y: 34, r: 2.7 },
+          ],
+          labels: [{ x: 10, y: 6.5, text: 'ІСКАЖОНІ ДЖУНГЛІ (VIII)' }, { x: 35, y: 37, text: 'КАРАНТИННІ САДИ (I)' }],
+        },
+      ],
+    };
+  }
+
+  // === 16. ПІВНІЧНА БРАМА КУПОЛА «СІЕЛЬ» (МІСТ НАД РОВОМ + 2 БАШТИ-ПІЛОНИ) ===
+  if (type === 'ciel_gate_fortress') {
+    return {
+      title,
+      archetype: 'Фортеця Брами «СІЕЛЬ» (2 яруси)',
+      biome: 'ciel_moat',
+      widthM: 50,
+      heightM: 46,
+      cellSizeM: 2,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 23, y: 8 }, { x: 25, y: 7 }, { x: 27, y: 8 }],
+      floors: [
+        {
+          id: 'f2',
+          levelLabel: 'Ярус 2',
+          elevationM: '+14 м',
+          name: 'Пілони Контролю та Арка',
+          biome: 'void',
+          ghostBelow: true,
+          rooms: [{ id: 'rm_over', name: 'Оглядові Вежі', x: 8, y: 14, w: 34, h: 20, unlocked: true }],
+          shapes: [
+            { kind: 'rect', x: 12, y: 24, w: 26, h: 4.4, fillDay: '#46545c', fillNight: '#1c2b34', stroke: '#d4a853', lw: 0.4, railing: true, shadow: true },
+            { kind: 'poly', pts: ttHexPts(13, 26.2, 5.2), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(37, 26.2, 5.2), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [{ x: 13, y: 26.2, r: 1.6, label: '⇅ ЛІФТ' }, { x: 37, y: 26.2, r: 1.6, label: '⇅ ЛІФТ' }],
+          props: [{ kind: 'console', x: 25, y: 26.2, w: 3.4, h: 1.5 }],
+          labels: [{ x: 25, y: 21.5, text: 'МІСТ КОНТРОЛЮ' }, { x: 25, y: 34, text: 'РІВ «СІЕЛЬ» (−14 м)', muted: true }],
+        },
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Естакада і Зачинений Шлюз',
+          biome: 'ciel_moat',
+          ghostBelow: false,
+          rooms: [
+            { id: 'rm_north_plaza', name: 'Північний Блокпост', x: 6, y: 2, w: 38, h: 14, unlocked: true },
+            { id: 'rm_bridge', name: 'Міст над Ровом «СІЕЛЬ»', x: 16, y: 16, w: 18, h: 20, unlocked: true },
+            { id: 'rm_sluice', name: 'Стіна Барʼєра Сіель', x: 4, y: 36, w: 42, h: 10, unlocked: false },
+          ],
+          shapes: [
+            // Північний берег (Карантинні Сади)
+            { kind: 'poly', pts: [[0, 0], [50, 0], [50, 14.5], [0, 14.5]], fillDay: '#2c4c3e', fillNight: '#0e2220', stroke: '#8fbcb0', lw: 0.35 },
+            // Контрольна площа
+            { kind: 'rect', x: 10, y: 4.5, w: 30, h: 10.5, fillDay: '#5c6668', fillNight: '#1c2a32', stroke: '#d4a853', lw: 0.55, tileGrid: true, shadow: true },
+            // Титановий міст над ровом (1:1 з картою!)
+            { kind: 'rect', x: 18.5, y: 14.5, w: 13, h: 23.5, fillDay: '#687478', fillNight: '#24343e', stroke: '#cbd5e1', lw: 0.55, tileGrid: true, shadow: true },
+            // Дві вежі-пілони
+            { kind: 'poly', pts: ttHexPts(13, 26.2, 5.2), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(37, 26.2, 5.2), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+            // Купольна стіна Цитаделі «СІЕЛЬ»
+            { kind: 'poly', pts: [[0, 38], [50, 38], [50, 46], [0, 46]], fillDay: '#b4a88e', fillNight: '#2c3d4c', stroke: '#67e8f9', lw: 0.85 },
+          ],
+          walls: [],
+          doors: [{ x: 25, y: 38, w: 8.6, horiz: true, label: 'ЕНЕРГО-ШЛЮЗ СІЕЛЬ' }],
+          lifts: [{ x: 13, y: 26.2, r: 1.6, label: '⇅ ЛІФТ' }, { x: 37, y: 26.2, r: 1.6, label: '⇅ ЛІФТ' }],
+          props: [
+            { kind: 'pillar', x: 16, y: 13, r: 1.1 }, { kind: 'pillar', x: 34, y: 13, r: 1.1 },
+            { kind: 'console', x: 25, y: 11.5, w: 3.4, h: 1.4 },
+            { kind: 'tree', x: 4, y: 6, r: 2.6 }, { kind: 'tree', x: 46, y: 6, r: 2.5 },
+          ],
+          labels: [{ x: 25, y: 7.5, text: 'КОНТРОЛЬНИЙ ПУНКТ' }, { x: 25, y: 42.2, text: 'ЦИТАДЕЛЬ «СІЕЛЬ» (СЕКТОР 0)' }],
+        },
+      ],
+    };
+  }
+
+  // === 17. СЕРЕДНІЙ БІОКУПОЛ / ОРАНЖЕРЕЯ (standard / miko / hydro / cryo_flora / seed_vault) ===
+  if (type === 'biodome_medium') {
+    const isMiko = variant === 'miko';
+    const isHydro = variant === 'hydro';
+    return {
+      title,
+      archetype: isMiko ? 'Міко-Купол (3 яруси)' : isHydro ? 'Гідро-Купол (3 яруси)' : 'Оранжерея (3 яруси)',
+      biome: 'forest',
+      widthM: 40,
+      heightM: 40,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: [{ x: 18, y: 35.5 }, { x: 20, y: 36 }, { x: 22, y: 35.5 }],
       floors: [
         {
           id: 'f2',
           levelLabel: 'Ярус 2',
           elevationM: '+10 м',
           name: 'Кільцева Галерея',
+          biome: 'void',
           ghostBelow: true,
-          rooms: [{ id: 'f2_gal', name: 'Балкон Оранжереї', x: 5, y: 5, w: 26, h: 24, unlocked: true }],
+          rooms: [{ id: 'f2_gal', name: 'Балкон Купола', circle: { cx: 20, cy: 19, r: 15 }, unlocked: true }],
           shapes: [
-            { kind: 'ring', cx: 18, cy: 17, rOuter: 13.5, rInner: 9.8, fillDay: 'rgba(42,66,62,0.9)', fillNight: 'rgba(18,32,36,0.92)', stroke: '#7ac8b8', lw: 0.4, railing: true },
+            { kind: 'ring', cx: 20, cy: 19, rOuter: 14.2, rInner: 10.2, fillDay: '#2d4b46', fillNight: '#12262c', stroke: isHydro ? '#7dd3fc' : '#7ac8b8', lw: 0.4, railing: true, shadow: true },
           ],
           walls: [],
           doors: [],
-          lifts: [{ x: 18, y: 6.2, r: 1.6, label: '⇅ СХОДИ' }],
+          lifts: [{ x: 20, y: 7.4, r: 1.6, label: '⇅ СХОДИ' }],
           props: [
-            { kind: 'console', x: 18, y: 28.4, w: 2.5, h: 1.2 },
-            { kind: 'tree', x: 18, y: 17, r: 2.8 },
+            { kind: 'console', x: 20, y: 31.2, w: 2.6, h: 1.3 },
+            isMiko ? { kind: 'mushroom_giant', x: 20, y: 19, r: 3.8 } : { kind: 'tree', x: 20, y: 19, r: 3.0 },
           ],
-          labels: [{ x: 18, y: 22.8, text: 'АТРІУМ ВНИЗУ (−10 м)', muted: true }],
+          labels: [{ x: 20, y: 24.8, text: 'АТРІУМ ВНИЗУ (−10 м)', muted: true }],
         },
         {
           id: 'f1',
           levelLabel: 'Ярус 1',
           elevationM: '0 м',
-          name: 'Зала Оранжереї',
+          name: isMiko ? 'Заросла Грибниця' : isHydro ? 'Водоочисна Біосфера' : 'Зала Оранжереї',
+          biome: 'forest',
           ghostBelow: false,
           rooms: [
-            { id: 'rm_airlock', name: 'Шлюз Входу', x: 13, y: 27, w: 10, h: 8, unlocked: true },
-            { id: 'rm_dome', name: 'Зала Оранжереї', x: 4, y: 5, w: 28, h: 22, unlocked: true },
-            { id: 'rm_pod', name: 'Секція Інкубаторів', x: 11, y: 1, w: 14, h: 8, unlocked: false },
+            { id: 'rm_airlock', name: 'Південний Тамбур', x: 15, y: 30, w: 10, h: 8, unlocked: true },
+            { id: 'rm_dome', name: 'Зала Купола', circle: { cx: 20, cy: 19, r: 15 }, unlocked: true },
+            { id: 'rm_pod', name: 'Північна Секція', x: 12, y: 2, w: 16, h: 9, unlocked: false },
           ],
           shapes: [
-            { kind: 'circle', cx: 18, cy: 17, r: 14.5, fillDay: '#1e4238', fillNight: '#0c2325', stroke: '#7ac8b8', lw: 0.75 },
-            { kind: 'circle', cx: 18, cy: 17, r: 4.0, fillDay: '#2d6878', fillNight: '#124658', stroke: '#67e8f9', lw: 0.3 },
-            { kind: 'spokes', cx: 18, cy: 17, r: 14.5, count: 8, color: 'rgba(220,242,236,0.16)' },
-            { kind: 'rect', x: 14.5, y: 28.5, w: 7, h: 5.5, fillDay: '#2e383d', fillNight: '#151e24', stroke: '#a9c4bd', lw: 0.45 },
+            { kind: 'path', pts: [[20, 40], [20, 32]], width: 4.4, color: 'rgba(218, 206, 178, 0.36)' },
+            { kind: 'circle', cx: 20, cy: 19, r: 15.2, fillDay: isMiko ? '#233b42' : isHydro ? '#1e4250' : '#1e4438', fillNight: isMiko ? '#10202e' : isHydro ? '#0b2330' : '#0c2325', stroke: isHydro ? '#7dd3fc' : '#7ac8b8', lw: 0.78, shadow: true },
+            isHydro
+              ? { kind: 'water', cx: 20, cy: 19, r: 9.2, foam: true }
+              : { kind: 'water', cx: 20, cy: 19, r: 4.2, foam: true },
+            { kind: 'spokes', cx: 20, cy: 19, r: 15.2, count: 8, color: 'rgba(220,242,236,0.16)' },
+            // Виступаючий південний тамбур (1:1 з картою регіону!)
+            { kind: 'rect', x: 16.2, y: 31.2, w: 7.6, h: 5.8, fillDay: '#354248', fillNight: '#151e24', stroke: '#cbd5e1', lw: 0.5, shadow: true },
           ],
           walls: [],
-          doors: [{ x: 18, y: 28.5, w: 3.4, horiz: true, label: 'ШЛЮЗ' }],
-          lifts: [{ x: 18, y: 6.2, r: 1.6, label: '⇅ СХОДИ' }],
-          props: [
-            { kind: 'planter', x: 10.5, y: 13, w: 4.2, h: 1.7 },
-            { kind: 'planter', x: 25.5, y: 13, w: 4.2, h: 1.7 },
-            { kind: 'planter', x: 10.5, y: 21, w: 4.2, h: 1.7 },
-            { kind: 'planter', x: 25.5, y: 21, w: 4.2, h: 1.7 },
-            { kind: 'tree', x: 18, y: 11.2, r: 1.8 },
-            { kind: 'console', x: 18, y: 5.2, w: 2.6, h: 1.2 },
-          ],
-          labels: [{ x: 18, y: 17, text: 'БАСЕЙН' }, { x: 18, y: 31.8, text: 'ШЛЮЗ' }],
+          doors: [{ x: 20, y: 31.2, w: 3.4, horiz: true, label: 'ШЛЮЗ' }],
+          lifts: [{ x: 20, y: 7.4, r: 1.6, label: '⇅ СХОДИ' }],
+          props: isMiko
+            ? [
+                { kind: 'mushroom_giant', x: 13.5, y: 15, r: 2.9 },
+                { kind: 'mushroom_giant', x: 26.5, y: 16.5, r: 2.6 },
+                { kind: 'mushroom_giant', x: 14.5, y: 24.5, r: 2.2 },
+                { kind: 'mushroom_giant', x: 25.5, y: 24, r: 2.3 },
+                { kind: 'root_mass', x: 29.5, y: 10, r: 2.2 },
+                { kind: 'tree', x: 5, y: 8, r: 2.6 }, { kind: 'tree', x: 35, y: 32, r: 2.7 },
+              ]
+            : isHydro
+              ? [
+                  { kind: 'turbine', x: 14, y: 19, r: 2.0 }, { kind: 'turbine', x: 26, y: 19, r: 2.0 },
+                  { kind: 'console', x: 20, y: 6.2, w: 2.8, h: 1.3 },
+                  { kind: 'tree', x: 5, y: 8, r: 2.5 }, { kind: 'tree', x: 35, y: 32, r: 2.5 },
+                ]
+              : [
+                  { kind: 'planter', x: 12, y: 14.5, w: 4.2, h: 1.8 }, { kind: 'planter', x: 28, y: 14.5, w: 4.2, h: 1.8 },
+                  { kind: 'planter', x: 12, y: 23.5, w: 4.2, h: 1.8 }, { kind: 'planter', x: 28, y: 23.5, w: 4.2, h: 1.8 },
+                  { kind: 'tree', x: 20, y: 12.2, r: 1.9 }, { kind: 'console', x: 20, y: 6.2, w: 2.6, h: 1.2 },
+                  { kind: 'tree', x: 4.5, y: 8, r: 2.5 }, { kind: 'tree', x: 35.5, y: 32, r: 2.6 },
+                ],
+          labels: [{ x: 20, y: 19, text: isMiko ? 'ГРИБНИЦЯ' : isHydro ? 'ОЧИСНИЙ БАСЕЙН' : 'БАСЕЙН' }, { x: 20, y: 34.4, text: 'ШЛЮЗ' }],
         },
         {
           id: 'f0',
           levelLabel: 'Ярус −1',
           elevationM: '−6 м',
           name: 'Технічний Підвал',
+          biome: 'underground',
           ghostBelow: false,
-          rooms: [{ id: 'f0_sub', name: 'Насосна', x: 7, y: 7, w: 22, h: 22, unlocked: true }],
-          shapes: [
-            { kind: 'circle', cx: 18, cy: 17, r: 11.5, fillDay: '#1e2c32', fillNight: '#0c161c', stroke: '#4ca4b8', lw: 0.6 },
-          ],
+          rooms: [{ id: 'f0_sub', name: 'Насосна', circle: { cx: 20, cy: 19, r: 12 }, unlocked: true }],
+          shapes: [{ kind: 'circle', cx: 20, cy: 19, r: 11.8, fillDay: '#1e2c32', fillNight: '#0c161c', stroke: '#4ca4b8', lw: 0.6 }],
           walls: [],
           doors: [],
-          lifts: [{ x: 18, y: 6.8, r: 1.6, label: '⇅ СХОДИ' }],
-          props: [
-            { kind: 'turbine', x: 13, y: 17, r: 1.9 },
-            { kind: 'turbine', x: 23, y: 17, r: 1.9 },
-            { kind: 'crate', x: 18, y: 23, w: 2.0, h: 1.4 },
-          ],
-          labels: [{ x: 18, y: 17, text: 'ФІЛЬТРИ ТА НАСОСИ' }],
+          lifts: [{ x: 20, y: 9.0, r: 1.6, label: '⇅ СХОДИ' }],
+          props: [{ kind: 'turbine', x: 14.5, y: 19, r: 2.0 }, { kind: 'turbine', x: 25.5, y: 19, r: 2.0 }, { kind: 'crate', x: 20, y: 25, w: 2.0, h: 1.4 }],
+          labels: [{ x: 20, y: 19, text: 'ФІЛЬТРИ ТА НАСОСИ' }],
         },
       ],
     };
   }
 
-  if (type === 'ruin_minor_vault') {
-    return {
-      title,
-      archetype: 'Мала Руїна Предтеч (2 яруси)',
-      widthM: 34,
-      heightM: 34,
-      cellSizeM: 1.5,
-      defaultGrid: 'hex',
-      defaultFloorId: 'f1',
-      spawnPoints: [
-        { x: 15.5, y: 28 },
-        { x: 17, y: 28.5 },
-        { x: 18.5, y: 28 },
-      ],
-      floors: [
-        {
-          id: 'f1',
-          levelLabel: 'Ярус 1',
-          elevationM: '0 м',
-          name: 'Вхідний Портал',
-          ghostBelow: false,
-          rooms: [
-            { id: 'rm_portal', name: 'Портал Руїни', x: 6, y: 6, w: 22, h: 22, unlocked: true },
-          ],
-          shapes: [
-            { kind: 'rect', x: 0, y: 0, w: 34, h: 34, fillDay: '#242e30', fillNight: '#0d1418', stroke: 'none', lw: 0 },
-            { kind: 'hex', cx: 17, cy: 17, r: 11.5, fillDay: '#394044', fillNight: '#1c2228', stroke: '#d4a853', lw: 0.7 },
-            { kind: 'rect', x: 14, y: 24.5, w: 6, h: 8, fillDay: '#464d52', fillNight: '#212930', stroke: '#9aa4a8', lw: 0.35, railing: true },
-          ],
-          walls: [],
-          doors: [{ x: 17, y: 24.6, w: 3.2, horiz: true, label: 'ДВЕРІ' }],
-          lifts: [{ x: 17, y: 12.2, r: 1.6, label: '⇅ ЛЮК' }],
-          props: [
-            { kind: 'pillar', x: 11.5, y: 13.5, r: 1.1 },
-            { kind: 'pillar', x: 22.5, y: 13.5, r: 1.1 },
-            { kind: 'console', x: 17, y: 17, w: 2.6, h: 1.4 },
-          ],
-          labels: [{ x: 17, y: 20.8, text: 'ПОРТАЛ' }],
-        },
-        {
-          id: 'f0',
-          levelLabel: 'Ярус −1',
-          elevationM: '−8 м',
-          name: 'Підземний Склеп',
-          ghostBelow: false,
-          rooms: [{ id: 'rm_crypt', name: 'Камера Сховища', x: 8, y: 8, w: 18, h: 18, unlocked: true }],
-          shapes: [
-            { kind: 'hex', cx: 17, cy: 17, r: 9.2, fillDay: '#2a3035', fillNight: '#12181e', stroke: '#d4a853', lw: 0.65 },
-          ],
-          walls: [],
-          doors: [],
-          lifts: [{ x: 17, y: 12.2, r: 1.6, label: '⇅ ЛЮК' }],
-          props: [
-            { kind: 'cryo_pod', x: 13, y: 18, w: 1.6, h: 2.5 },
-            { kind: 'cryo_pod', x: 21, y: 18, w: 1.6, h: 2.5 },
-            { kind: 'crate', x: 17, y: 21.5, w: 2.0, h: 1.2 },
-          ],
-          labels: [{ x: 17, y: 16.5, text: 'СКЛЕП' }],
-        },
-      ],
-    };
-  }
-
-  if (type === 'metro_estacada') {
-    return {
-      title,
-      archetype: 'Естакада і Вагон (2 яруси)',
-      widthM: 44,
-      heightM: 28,
-      cellSizeM: 1.5,
-      defaultGrid: 'square',
-      defaultFloorId: 'f1',
-      spawnPoints: [
-        { x: 18, y: 14 },
-        { x: 21, y: 14 },
-        { x: 24, y: 14 },
-      ],
-      floors: [
-        {
-          id: 'f1',
-          levelLabel: 'Ярус 1',
-          elevationM: '+9 м',
-          name: 'Естакада та Вагон Метро',
-          ghostBelow: true,
-          rooms: [
-            { id: 'rm_wagon', name: 'Інтерʼєр Вагона Метро', x: 8, y: 10.5, w: 28, h: 7, unlocked: true },
-            { id: 'rm_rail_end', name: 'Зруйнований Край Моста', x: 34, y: 9, w: 9, h: 10, unlocked: false },
-          ],
-          shapes: [
-            { kind: 'rect', x: 1, y: 9.0, w: 42, h: 10, fillDay: '#353c40', fillNight: '#1c2328', stroke: '#78848a', lw: 0.4, railing: true },
-            { kind: 'rect', x: 9, y: 11.2, w: 26, h: 5.6, fillDay: '#464d52', fillNight: '#232c33', stroke: '#cbd5e1', lw: 0.5 },
-            { kind: 'rect', x: 10.4, y: 12.1, w: 23.2, h: 3.8, fillDay: '#263038', fillNight: '#141e26', stroke: '#94a3b8', lw: 0.2 },
-          ],
-          walls: [],
-          doors: [
-            { x: 16, y: 11.2, w: 2.2, horiz: true, label: 'ДВЕРІ' },
-            { x: 28, y: 16.8, w: 2.2, horiz: true, label: 'ДВЕРІ' },
-          ],
-          lifts: [{ x: 16, y: 19.2, r: 1.4, label: '⇅ ТРОС' }],
-          props: [
-            { kind: 'crate', x: 13, y: 13, w: 1.4, h: 1.1 },
-            { kind: 'crate', x: 28, y: 14.8, w: 1.4, h: 1.1 },
-            { kind: 'console', x: 11.5, y: 14, w: 1.2, h: 2.4 },
-          ],
-          labels: [
-            { x: 22, y: 14, text: 'ВАГОН МЕТРО' },
-            { x: 22, y: 4.5, text: 'ЛІС ВНИЗУ (−9 м)', muted: true },
-          ],
-        },
-        {
-          id: 'f0',
-          levelLabel: 'Ярус 0',
-          elevationM: '0 м',
-          name: 'Земля під Опорами',
-          ghostBelow: false,
-          rooms: [{ id: 'rm_ground', name: 'Лісова Галявина під Естакадою', x: 1, y: 1, w: 42, h: 26, unlocked: true }],
-          shapes: [
-            { kind: 'rect', x: 0, y: 0, w: 44, h: 28, fillDay: '#1e3a30', fillNight: '#0c1c1b', stroke: 'none', lw: 0 },
-            { kind: 'rect', x: 1, y: 11.5, w: 42, h: 5, fillDay: 'rgba(10,16,20,0.45)', fillNight: 'rgba(0,0,0,0.55)', stroke: 'rgba(148,163,184,0.2)', lw: 0.2 },
-          ],
-          walls: [],
-          doors: [],
-          lifts: [{ x: 16, y: 19.2, r: 1.4, label: '⇅ ТРОС' }],
-          props: [
-            { kind: 'pillar', x: 9, y: 14, r: 1.4 },
-            { kind: 'pillar', x: 22, y: 14, r: 1.4 },
-            { kind: 'pillar', x: 35, y: 14, r: 1.4 },
-            { kind: 'tree', x: 6, y: 5, r: 2.3 },
-            { kind: 'tree', x: 35, y: 4.5, r: 2.1 },
-            { kind: 'tree', x: 14, y: 23, r: 2.4 },
-            { kind: 'tree', x: 31, y: 22.5, r: 2.0 },
-            { kind: 'campfire', x: 22, y: 6.8, r: 1.0 },
-          ],
-          labels: [{ x: 22, y: 23.2, text: 'ГАЛЯВИНА ПІД МОСТОМ' }, { x: 22, y: 14, text: 'ТІНЬ ЕСТАКАДИ', muted: true }],
-        },
-      ],
-    };
-  }
-
-  // Лісова галявина Карантинних Садів (1 рівень)
+  // Резерв: лісова галявина
   return {
     title,
     archetype: 'Дика Галявина Садів',
+    biome: 'forest',
     widthM: 40,
     heightM: 32,
     cellSizeM: 1.5,
     defaultGrid: 'square',
     defaultFloorId: 'f1',
-    spawnPoints: [
-      { x: 18, y: 20 },
-      { x: 20, y: 20 },
-      { x: 22, y: 20 },
-    ],
+    spawnPoints: [{ x: 18, y: 20 }, { x: 20, y: 20 }, { x: 22, y: 20 }],
     floors: [
       {
         id: 'f1',
         levelLabel: 'Ярус 0',
         elevationM: '0 м',
         name: 'Лісова Галявина',
+        biome: 'forest',
         ghostBelow: false,
         rooms: [{ id: 'rm_glade_all', name: 'Лісова Галявина', x: 0, y: 0, w: 40, h: 32, unlocked: true }],
         shapes: [
-          { kind: 'rect', x: 0, y: 0, w: 40, h: 32, fillDay: '#1f3f33', fillNight: '#0b1c1d', stroke: 'none', lw: 0 },
-          { kind: 'circle', cx: 20, cy: 16, r: 9.5, fillDay: '#285240', fillNight: '#102a29', stroke: 'rgba(134,239,172,0.2)', lw: 0.3 },
-          { kind: 'circle', cx: 31, cy: 11, r: 4.5, fillDay: '#24667a', fillNight: '#103c4e', stroke: '#67e8f9', lw: 0.25 },
+          { kind: 'circle', cx: 20, cy: 16, r: 9.5, fillDay: 'rgba(64, 108, 82, 0.42)', fillNight: 'rgba(18, 48, 42, 0.46)', stroke: 'rgba(134,239,172,0.2)', lw: 0.28 },
+          { kind: 'water', cx: 31, cy: 11, r: 4.5, foam: true },
         ],
         walls: [],
         doors: [],
         lifts: [],
         props: [
-          { kind: 'tree', x: 7, y: 6, r: 2.5 },
-          { kind: 'tree', x: 33, y: 25, r: 2.6 },
-          { kind: 'tree', x: 6, y: 26, r: 2.4 },
-          { kind: 'tree', x: 14, y: 27, r: 1.8 },
-          { kind: 'pillar', x: 11, y: 12, r: 1.3 },
+          { kind: 'tree', x: 7, y: 6, r: 2.5 }, { kind: 'tree', x: 33, y: 25, r: 2.6 },
+          { kind: 'tree', x: 6, y: 26, r: 2.4 }, { kind: 'pillar', x: 11, y: 12, r: 1.3 },
           { kind: 'campfire', x: 20, y: 16, r: 1.1 },
         ],
         labels: [{ x: 20, y: 19.2, text: 'ТАБІР' }, { x: 31, y: 11, text: 'СТРУМОК' }],
@@ -801,6 +1491,8 @@ export class TabletopEngine {
   constructor() {
     this.customBgImg = null;
     this.customBgSrc = '';
+    this.backdropCanvas = document.createElement('canvas');
+    this.backdropKey = '';
   }
 
   setCustomBackground(dataUrl) {
@@ -814,6 +1506,64 @@ export class TabletopEngine {
       this.customBgImg = img;
     };
     img.src = dataUrl;
+  }
+
+  ensureBackdrop(bp, floor, isNight) {
+    const biome = floor.biome || bp.biome || 'forest';
+    const key = `${bp.title}|${floor.id}|${biome}|${isNight ? 'N' : 'D'}`;
+    if (this.backdropKey === key) return this.backdropCanvas;
+    this.backdropKey = key;
+
+    const W = 384;
+    const H = Math.max(224, Math.round((W * bp.heightM) / bp.widthM));
+    this.backdropCanvas.width = W;
+    this.backdropCanvas.height = H;
+    const ctx = this.backdropCanvas.getContext('2d');
+    const img = ctx.createImageData(W, H);
+    const d = img.data;
+
+    for (let y = 0; y < H; y++) {
+      const ny = y / H;
+      for (let x = 0; x < W; x++) {
+        const nx = x / W;
+        const n1 = TT_BACKDROP_NOISE.fbm(nx * 7 + 1.3, ny * 7 - 2.1, 3);
+        const n2 = TT_BACKDROP_NOISE.fbm(nx * 20 - 3.4, ny * 20 + 4.2, 2);
+        const vig = 1 - Math.min(0.45, Math.hypot(nx - 0.5, ny - 0.5) * 0.72);
+        let r = 26, g = 46, b = 38;
+
+        if (biome === 'void') {
+          r = 8 + n1 * 8; g = 16 + n1 * 12; b = 24 + n1 * 14;
+        } else if (biome === 'underground') {
+          r = 12 + n1 * 14; g = 22 + n1 * 18; b = 28 + n1 * 20;
+        } else if (biome === 'crater') {
+          r = 34 + n1 * 24 + n2 * 10; g = 48 + n1 * 26 + n2 * 10; b = 42 + n1 * 20;
+        } else if (biome === 'cliff') {
+          r = 46 + n1 * 32 + n2 * 12; g = 56 + n1 * 32 + n2 * 10; b = 54 + n1 * 26;
+        } else if (biome === 'water_chasm' || biome === 'ciel_moat' || biome === 'ocean_shore') {
+          const wave = Math.sin(ny * 26 + n1 * 4.5) * 0.5 + 0.5;
+          r = 16 + wave * 12 + n1 * 12; g = 52 + wave * 24 + n1 * 18; b = 74 + wave * 26 + n1 * 22;
+        } else if (biome === 'mutation') {
+          const mix = Math.min(1, Math.max(0, 1.35 - (nx + ny) * 0.9));
+          r = 32 + mix * 46 + n1 * 18; g = 60 - mix * 28 + n1 * 18; b = 46 + mix * 10 + n1 * 14;
+        } else {
+          // Соковитий лісовий ґрунт Карантинних Садів
+          r = 26 + n1 * 22 + n2 * 10;
+          g = 56 + n1 * 34 + n2 * 14;
+          b = 42 + n1 * 18 + n2 * 6;
+        }
+
+        if (isNight) {
+          r *= 0.42; g *= 0.52; b *= 0.64;
+        }
+        const i = (y * W + x) * 4;
+        d[i] = Math.min(255, Math.max(0, r * vig));
+        d[i + 1] = Math.min(255, Math.max(0, g * vig));
+        d[i + 2] = Math.min(255, Math.max(0, b * vig));
+        d[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return this.backdropCanvas;
   }
 
   getPxPerMeter(viewW, viewH, camera, bp) {
@@ -848,7 +1598,7 @@ export class TabletopEngine {
     const isGM = state.role === 'gm';
     const ppm = this.getPxPerMeter(viewW, viewH, camera, bp);
 
-    ctx.fillStyle = isNight ? '#04080d' : '#081016';
+    ctx.fillStyle = isNight ? '#04080d' : '#071015';
     ctx.fillRect(0, 0, viewW, viewH);
 
     const tl = this.worldToScreen(0, 0, viewW, viewH, camera, bp);
@@ -857,40 +1607,38 @@ export class TabletopEngine {
 
     ctx.save();
     // Тінь стола
-    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.fillStyle = 'rgba(0,0,0,0.52)';
     ctx.fillRect(tl.x + 8, tl.y + 10, boardW, boardH);
 
-    // Підкладка сцени
-    ctx.fillStyle = floor.ghostBelow ? (isNight ? '#060c12' : '#0d1820') : isNight ? '#09131a' : '#142321';
-    ctx.fillRect(tl.x, tl.y, boardW, boardH);
-
+    // Кешована живописна підкладка біому
     if (this.customBgImg) {
       ctx.drawImage(this.customBgImg, tl.x, tl.y, boardW, boardH);
     } else {
-      // Якщо це верхній ярус — прозоро просвічує контур базового поверху внизу (відчуття висоти!)
+      ctx.drawImage(this.ensureBackdrop(bp, floor, isNight), tl.x, tl.y, boardW, boardH);
+
       if (floor.ghostBelow) {
         const baseFloor = bp.floors.find((f) => f.id === bp.defaultFloorId) || bp.floors[bp.floors.length - 1];
         if (baseFloor && baseFloor.id !== floor.id) {
           ctx.save();
-          ctx.globalAlpha = 0.24;
-          this.drawFloorShapes(ctx, tl.x, tl.y, ppm, baseFloor, isNight);
+          ctx.globalAlpha = 0.22;
+          this.drawFloorShapes(ctx, tl.x, tl.y, ppm, baseFloor, isNight, timeSec);
           ctx.restore();
-          ctx.fillStyle = isNight ? 'rgba(4, 10, 18, 0.56)' : 'rgba(8, 18, 26, 0.52)';
+          ctx.fillStyle = isNight ? 'rgba(4, 10, 18, 0.52)' : 'rgba(8, 18, 26, 0.46)';
           ctx.fillRect(tl.x, tl.y, boardW, boardH);
         }
       }
-      this.drawFloorShapes(ctx, tl.x, tl.y, ppm, floor, isNight);
+      this.drawFloorShapes(ctx, tl.x, tl.y, ppm, floor, isNight, timeSec);
       this.drawWalls(ctx, tl.x, tl.y, ppm, floor.walls || [], isNight);
     }
 
-    // Сітка (квадрати / гекси / без сітки)
+    // Сітка
     if (tt.gridType === 'square') {
       this.drawSquareGrid(ctx, tl.x, tl.y, bp.widthM, bp.heightM, bp.cellSizeM, ppm, isNight);
     } else if (tt.gridType === 'hex') {
       this.drawHexGrid(ctx, tl.x, tl.y, bp.widthM, bp.heightM, bp.cellSizeM, ppm, isNight);
     }
 
-    // Деталізовані об'єкти, шлюзи, ліфти та підписи приміщень
+    // Обʼєкти, двері, ліфти та підписи приміщень
     if (!this.customBgImg) {
       this.drawProps(ctx, tl.x, tl.y, ppm, floor, isNight, timeSec);
       this.drawDoors(ctx, tl.x, tl.y, ppm, floor.doors || [], isNight);
@@ -898,10 +1646,10 @@ export class TabletopEngine {
       this.drawFloorLabels(ctx, tl.x, tl.y, ppm, floor.labels || [], isNight);
     }
 
-    // Туман кімнат поточного поверху
+    // Полігональний / круговий туман кімнат
     this.drawRoomFog(ctx, tl.x, tl.y, ppm, floor.rooms, isGM, isNight);
 
-    // Лінійка / AoE (або жива лінійка переміщення фішки)
+    // Лінійки / AoE
     if (tt.measure) {
       this.drawMeasureOverlay(ctx, viewW, viewH, camera, bp, tt.measure);
     }
@@ -909,32 +1657,140 @@ export class TabletopEngine {
       this.drawMeasureOverlay(ctx, viewW, viewH, camera, bp, { mode: 'line', ...tt.dragMeasure }, '#34d399');
     }
 
-    // Токени лише поточного поверху
+    // Токени поточного ярусу
     const floorTokens = (tt.tokens || []).filter((t) => !t.floorId || t.floorId === floor.id);
     this.drawTokens(ctx, viewW, viewH, camera, bp, ppm, floorTokens, tt.selectedTokenId, state.activeCharId, isGM, state.role);
 
-    // Рамка карти + маркер поверху
-    ctx.strokeStyle = isNight ? 'rgba(125,211,252,0.28)' : 'rgba(235,230,218,0.22)';
+    ctx.strokeStyle = isNight ? 'rgba(125,211,252,0.28)' : 'rgba(235,230,218,0.24)';
     ctx.lineWidth = 1.6;
     ctx.strokeRect(tl.x, tl.y, boardW, boardH);
     ctx.restore();
   }
 
-  drawFloorShapes(ctx, ox, oy, ppm, floor, isNight) {
+  drawTileLinesClipped(ctx, ox, oy, ppm, stepM = 2.0) {
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.lineWidth = 1;
+    const step = stepM * ppm;
+    if (step >= 8) {
+      const b = ctx.canvas;
+      for (let x = ox % step; x < b.width; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, b.height);
+        ctx.stroke();
+      }
+      for (let y = oy % step; y < b.height; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(b.width, y);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawFloorShapes(ctx, ox, oy, ppm, floor, isNight, timeSec) {
     for (const sh of floor.shapes || []) {
-      if (sh.kind === 'rect') {
+      if (sh.kind === 'path') {
+        if (!sh.pts?.length) continue;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = sh.color || 'rgba(218, 206, 178, 0.4)';
+        ctx.lineWidth = Math.max(1.5, (sh.width || 2) * ppm);
+        if (sh.dashed) ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        sh.pts.forEach(([px, py], i) => {
+          const sx = ox + px * ppm;
+          const sy = oy + py * ppm;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (sh.kind === 'water') {
+        const cx = ox + sh.cx * ppm;
+        const cy = oy + sh.cy * ppm;
+        const r = sh.r * ppm;
+        const wg = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+        if (isNight) {
+          wg.addColorStop(0, '#0e4c64');
+          wg.addColorStop(0.7, '#0a3346');
+          wg.addColorStop(1, '#105068');
+        } else {
+          wg.addColorStop(0, '#1e6478');
+          wg.addColorStop(0.72, '#17485a');
+          wg.addColorStop(1, '#3c96ac');
+        }
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (sh.foam) {
+          ctx.strokeStyle = isNight ? 'rgba(125,211,252,0.34)' : 'rgba(202,244,250,0.48)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * (0.94 + 0.02 * Math.sin(timeSec * 1.8)), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (sh.kind === 'stairs') {
+        const sx = ox + sh.x * ppm;
+        const sy = oy + sh.y * ppm;
+        const sw = sh.w * ppm;
+        const shh = sh.h * ppm;
+        ctx.fillStyle = isNight ? '#1b2830' : '#4a565a';
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.3;
+        ctx.fillRect(sx, sy, sw, shh);
+        ctx.strokeRect(sx, sy, sw, shh);
+        const steps = 6;
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+        ctx.lineWidth = 1;
+        for (let k = 1; k < steps; k++) {
+          const y = sy + (k / steps) * shh;
+          ctx.beginPath();
+          ctx.moveTo(sx + 2, y);
+          ctx.lineTo(sx + sw - 2, y);
+          ctx.stroke();
+        }
+      } else if (sh.kind === 'rect') {
+        const sx = ox + sh.x * ppm;
+        const sy = oy + sh.y * ppm;
+        const sw = sh.w * ppm;
+        const shh = sh.h * ppm;
+        if (sh.shadow) {
+          ctx.fillStyle = 'rgba(0,0,0,0.36)';
+          ctx.fillRect(sx + 5, sy + 6, sw, shh);
+        }
         ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fillRect(ox + sh.x * ppm, oy + sh.y * ppm, sh.w * ppm, sh.h * ppm);
+        ctx.fillRect(sx, sy, sw, shh);
+        if (sh.tileGrid) {
+          ctx.beginPath();
+          ctx.rect(sx, sy, sw, shh);
+          this.drawTileLinesClipped(ctx, ox, oy, ppm, 2);
+        }
         if (sh.stroke && sh.stroke !== 'none') {
           ctx.strokeStyle = sh.stroke;
           ctx.lineWidth = Math.max(1.2, (sh.lw || 0.3) * ppm);
           if (sh.railing) ctx.setLineDash([5, 3]);
-          ctx.strokeRect(ox + sh.x * ppm, oy + sh.y * ppm, sh.w * ppm, sh.h * ppm);
+          ctx.strokeRect(sx, sy, sw, shh);
           ctx.setLineDash([]);
         }
       } else if (sh.kind === 'circle') {
+        const cx = ox + sh.cx * ppm;
+        const cy = oy + sh.cy * ppm;
+        const r = sh.r * ppm;
+        if (sh.shadow) {
+          ctx.fillStyle = 'rgba(0,0,0,0.38)';
+          ctx.beginPath();
+          ctx.arc(cx + 5, cy + 6, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.beginPath();
-        ctx.arc(ox + sh.cx * ppm, oy + sh.cy * ppm, sh.r * ppm, 0, Math.PI * 2);
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
         ctx.fill();
         if (sh.stroke && sh.stroke !== 'none') {
@@ -958,21 +1814,62 @@ export class TabletopEngine {
         ctx.arc(ox + sh.cx * ppm, oy + sh.cy * ppm, sh.rInner * ppm, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
-      } else if (sh.kind === 'hex') {
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-          const a = (i * Math.PI) / 3 - Math.PI / 6;
-          const x = ox + (sh.cx + Math.cos(a) * sh.r) * ppm;
-          const y = oy + (sh.cy + Math.sin(a) * sh.r) * ppm;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+      } else if (sh.kind === 'arc_ring') {
+        const cx = ox + sh.cx * ppm;
+        const cy = oy + sh.cy * ppm;
+        const ro = sh.rOuter * ppm;
+        const ri = sh.rInner * ppm;
+        const traceArc = (oxOff, oyOff) => {
+          ctx.beginPath();
+          ctx.arc(cx + oxOff, cy + oyOff, ro, sh.a0, sh.a1, false);
+          ctx.arc(cx + oxOff, cy + oyOff, ri, sh.a1, sh.a0, true);
+          ctx.closePath();
+        };
+        if (sh.shadow) {
+          traceArc(6, 7);
+          ctx.fillStyle = 'rgba(0,0,0,0.44)';
+          ctx.fill();
         }
-        ctx.closePath();
+        traceArc(0, 0);
         ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
         ctx.fill();
-        ctx.strokeStyle = sh.stroke;
-        ctx.lineWidth = Math.max(1.4, (sh.lw || 0.5) * ppm);
+        ctx.strokeStyle = sh.stroke || '#d4a853';
+        ctx.lineWidth = Math.max(1.5, (sh.lw || 0.45) * ppm);
+        if (sh.railing) ctx.setLineDash([6, 4]);
         ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (sh.kind === 'poly') {
+        if (!sh.pts?.length) continue;
+        const tracePoly = (dx, dy) => {
+          ctx.beginPath();
+          sh.pts.forEach(([px, py], i) => {
+            const x = ox + px * ppm + dx;
+            const y = oy + py * ppm + dy;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.closePath();
+        };
+        if (sh.shadow) {
+          tracePoly(5, 6);
+          ctx.fillStyle = 'rgba(0,0,0,0.4)';
+          ctx.fill();
+        }
+        tracePoly(0, 0);
+        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
+        ctx.fill();
+        if (sh.tileGrid) {
+          tracePoly(0, 0);
+          this.drawTileLinesClipped(ctx, ox, oy, ppm, 2);
+        }
+        if (sh.stroke && sh.stroke !== 'none') {
+          tracePoly(0, 0);
+          ctx.strokeStyle = sh.stroke;
+          ctx.lineWidth = Math.max(1.3, (sh.lw || 0.45) * ppm);
+          if (sh.railing) ctx.setLineDash([5, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       } else if (sh.kind === 'spokes') {
         ctx.strokeStyle = sh.color;
         ctx.lineWidth = 1.2;
@@ -993,15 +1890,15 @@ export class TabletopEngine {
     ctx.lineCap = 'round';
     for (const w of walls) {
       if (w.x1 === w.x2 && w.y1 === w.y2) continue;
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-      ctx.lineWidth = Math.max(4, 0.52 * ppm);
+      ctx.strokeStyle = 'rgba(0,0,0,0.52)';
+      ctx.lineWidth = Math.max(4, 0.56 * ppm);
       ctx.beginPath();
       ctx.moveTo(ox + w.x1 * ppm + 1.5, oy + w.y1 * ppm + 2);
       ctx.lineTo(ox + w.x2 * ppm + 1.5, oy + w.y2 * ppm + 2);
       ctx.stroke();
 
       ctx.strokeStyle = isNight ? '#5eead4' : '#cbd5e1';
-      ctx.lineWidth = Math.max(2.5, 0.34 * ppm);
+      ctx.lineWidth = Math.max(2.6, 0.36 * ppm);
       ctx.beginPath();
       ctx.moveTo(ox + w.x1 * ppm, oy + w.y1 * ppm);
       ctx.lineTo(ox + w.x2 * ppm, oy + w.y2 * ppm);
@@ -1078,11 +1975,14 @@ export class TabletopEngine {
       const px = ox + lb.x * ppm;
       const py = oy + lb.y * ppm;
       ctx.font = lb.muted ? 'italic 600 9.5px "Inter", sans-serif' : '700 10px "Cinzel", Georgia, serif';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(4, 9, 15, 0.72)';
+      ctx.strokeText(lb.text, px, py);
       ctx.fillStyle = lb.muted
-        ? 'rgba(203, 213, 225, 0.45)'
+        ? 'rgba(203, 213, 225, 0.52)'
         : isNight
-          ? 'rgba(186, 230, 253, 0.65)'
-          : 'rgba(235, 230, 218, 0.62)';
+          ? 'rgba(186, 230, 253, 0.72)'
+          : 'rgba(235, 230, 218, 0.74)';
       ctx.fillText(lb.text, px, py);
     }
     ctx.restore();
@@ -1094,23 +1994,182 @@ export class TabletopEngine {
       const py = oy + p.y * ppm;
       if (p.kind === 'tree') {
         const r = p.r * ppm;
-        ctx.fillStyle = 'rgba(0,0,0,0.34)';
+        ctx.fillStyle = 'rgba(0,0,0,0.36)';
         ctx.beginPath();
-        ctx.arc(px + r * 0.22, py + r * 0.26, r, 0, Math.PI * 2);
+        ctx.arc(px + r * 0.25, py + r * 0.3, r * 1.02, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = isNight ? '#124a40' : '#225e44';
+        // 3-пелюсткова крона
+        for (const [dx, dy, sr, col] of [
+          [-0.22, -0.18, 0.72, isNight ? '#155447' : '#286e4d'],
+          [0.26, -0.1, 0.68, isNight ? '#124a40' : '#225e44'],
+          [0, 0.22, 0.74, isNight ? '#0e3c36' : '#1b4f3a'],
+        ]) {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(px + dx * r, py + dy * r, sr * r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = isNight ? '#217c69' : '#3d9868';
+        ctx.beginPath();
+        ctx.arc(px - r * 0.16, py - r * 0.18, r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'mushroom_giant') {
+        const r = p.r * ppm;
+        ctx.fillStyle = 'rgba(0,0,0,0.38)';
+        ctx.beginPath();
+        ctx.arc(px + r * 0.2, py + r * 0.24, r, 0, Math.PI * 2);
+        ctx.fill();
+        const mg = ctx.createRadialGradient(px - r * 0.2, py - r * 0.2, r * 0.1, px, py, r);
+        mg.addColorStop(0, isNight ? '#99f6e4' : '#a7f3d0');
+        mg.addColorStop(0.65, isNight ? '#2ea8a4' : '#409890');
+        mg.addColorStop(1, '#1a4c56');
+        ctx.fillStyle = mg;
         ctx.beginPath();
         ctx.arc(px, py, r, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = isNight ? '#1c6d5c' : '#32825a';
-        ctx.beginPath();
-        ctx.arc(px - r * 0.18, py - r * 0.18, r * 0.66, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = isNight ? 'rgba(94,234,212,0.44)' : 'rgba(134,239,172,0.38)';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(204, 251, 241, 0.5)';
+        ctx.lineWidth = 1.2;
         ctx.stroke();
+      } else if (p.kind === 'crystal_cluster') {
+        const r = p.r * ppm;
+        const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.0 + p.x);
+        for (const [dx, dy, ang, s] of [[0, -0.15, -0.2, 1], [-0.38, 0.2, -0.8, 0.72], [0.4, 0.18, 0.75, 0.76]]) {
+          ctx.save();
+          ctx.translate(px + dx * r, py + dy * r);
+          ctx.rotate(ang);
+          ctx.fillStyle = `rgba(52, 211, 153, ${pulse.toFixed(2)})`;
+          ctx.strokeStyle = '#d1fae5';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 0.65 * s);
+          ctx.lineTo(r * 0.25 * s, 0);
+          ctx.lineTo(0, r * 0.35 * s);
+          ctx.lineTo(-r * 0.25 * s, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (p.kind === 'beacon_core') {
+        const r = p.r * ppm;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(timeSec * 0.45);
+        const bg = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 3.2);
+        bg.addColorStop(0, 'rgba(103, 232, 249, 0.55)');
+        bg.addColorStop(1, 'rgba(103, 232, 249, 0)');
+        ctx.fillStyle = bg;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.arc(0, 0, r * 3.2, -0.24, 0.24); ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.arc(0, 0, r * 3.2, Math.PI - 0.24, Math.PI + 0.24); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = '#a5f3fc';
+        ctx.strokeStyle = '#f5dfaa';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'stela_obelisk') {
+        const r = p.r * ppm;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.beginPath();
+        ctx.moveTo(px, py - r * 0.4); ctx.lineTo(px + r * 1.4, py + r * 1.1); ctx.lineTo(px + r * 0.9, py + r * 1.3); ctx.lineTo(px - r * 0.2, py + r * 0.2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#67e8f9';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px, py - r); ctx.lineTo(px + r * 0.62, py); ctx.lineTo(px, py + r); ctx.lineTo(px - r * 0.62, py); ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (p.kind === 'automaton') {
+        const r = p.r * ppm;
+        ctx.fillStyle = '#3f3f46';
+        ctx.strokeStyle = '#eab308';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(px, py, r * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#d97706';
+        ctx.beginPath();
+        ctx.arc(px, py, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'holo_table') {
+        const r = p.r * ppm;
+        ctx.fillStyle = '#142632';
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(103,232,249,0.5)';
+        ctx.beginPath();
+        ctx.arc(px, py, r * 0.56, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.kind === 'root_mass') {
+        const r = p.r * ppm;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.lineCap = 'round';
+        const branches = [
+          [[-0.95, -0.35], [-0.25, -0.1], [0.22, 0.2], [0.92, 0.55], 0.26],
+          [[-0.7, 0.55], [-0.15, 0.15], [0.35, -0.25], [0.85, -0.62], 0.22],
+          [[-0.1, -0.92], [0.05, -0.25], [-0.22, 0.3], [-0.38, 0.88], 0.18],
+          [[0.38, 0.85], [0.18, 0.35], [0.55, 0.12], [0.88, 0.1], 0.14],
+        ];
+        // Тінь під корінням
+        ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+        for (const [p0, c1, c2, p1, w] of branches) {
+          ctx.lineWidth = Math.max(2, r * w);
+          ctx.beginPath();
+          ctx.moveTo(p0[0] * r + 2, p0[1] * r + 3);
+          ctx.bezierCurveTo(c1[0] * r + 2, c1[1] * r + 3, c2[0] * r + 2, c2[1] * r + 3, p1[0] * r + 2, p1[1] * r + 3);
+          ctx.stroke();
+        }
+        // Основна кора + світлі волокна
+        for (const [p0, c1, c2, p1, w] of branches) {
+          ctx.strokeStyle = '#3b2c22';
+          ctx.lineWidth = Math.max(2, r * w);
+          ctx.beginPath();
+          ctx.moveTo(p0[0] * r, p0[1] * r);
+          ctx.bezierCurveTo(c1[0] * r, c1[1] * r, c2[0] * r, c2[1] * r, p1[0] * r, p1[1] * r);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#6c5340';
+          ctx.lineWidth = Math.max(1, r * w * 0.34);
+          ctx.beginPath();
+          ctx.moveTo(p0[0] * r - 1, p0[1] * r - 1);
+          ctx.bezierCurveTo(c1[0] * r - 1, c1[1] * r - 1, c2[0] * r - 1, c2[1] * r - 1, p1[0] * r - 1, p1[1] * r - 1);
+          ctx.stroke();
+        }
+        // Плями моху на вузлі
+        ctx.fillStyle = isNight ? 'rgba(34, 128, 92, 0.7)' : 'rgba(58, 138, 86, 0.78)';
+        ctx.beginPath();
+        ctx.arc(-r * 0.08, r * 0.04, r * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (p.kind === 'rubble') {
+        const r = p.r * ppm;
+        ctx.fillStyle = '#4a5256';
+        ctx.strokeStyle = '#1f262a';
+        ctx.lineWidth = 1;
+        for (const [dx, dy, sr] of [[-0.4, -0.2, 0.42], [0.35, -0.25, 0.34], [0.1, 0.36, 0.4], [-0.25, 0.35, 0.28]]) {
+          ctx.beginPath();
+          ctx.arc(px + dx * r, py + dy * r, sr * r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else if (p.kind === 'bench') {
+        const w = p.w * ppm;
+        const h = p.h * ppm;
+        ctx.fillStyle = '#475569';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1;
+        ctx.fillRect(px - w / 2, py - h / 2, w, h);
+        ctx.strokeRect(px - w / 2, py - h / 2, w, h);
       } else if (p.kind === 'pillar') {
         const r = p.r * ppm;
         ctx.fillStyle = isNight ? '#1a232a' : '#4a5258';
@@ -1141,7 +2200,7 @@ export class TabletopEngine {
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate(timeSec * 0.45);
-        ctx.strokeStyle = 'rgba(103,232,249,0.6)';
+        ctx.strokeStyle = 'rgba(103,232,249,0.65)';
         ctx.lineWidth = 1.8;
         for (let i = 0; i < 4; i++) {
           ctx.rotate(Math.PI / 2);
@@ -1159,7 +2218,6 @@ export class TabletopEngine {
         ctx.lineWidth = 1.3;
         ctx.fillRect(px - w / 2, py - h / 2, w, h);
         ctx.strokeRect(px - w / 2, py - h / 2, w, h);
-        // Сіянці всередині
         ctx.fillStyle = isNight ? '#5eead4' : '#86efac';
         for (let s = 0; s < 4; s++) {
           const sx = px - w * 0.34 + (s / 3) * w * 0.68;
@@ -1194,12 +2252,12 @@ export class TabletopEngine {
       } else if (p.kind === 'campfire') {
         const pulse = 0.85 + 0.15 * Math.sin(timeSec * 5.2);
         const r = p.r * ppm * pulse;
-        const g = ctx.createRadialGradient(px, py, 2, px, py, r * 2.2);
-        g.addColorStop(0, 'rgba(245, 180, 78, 0.78)');
+        const g = ctx.createRadialGradient(px, py, 2, px, py, r * 2.4);
+        g.addColorStop(0, 'rgba(245, 180, 78, 0.85)');
         g.addColorStop(1, 'rgba(245, 180, 78, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(px, py, r * 2.2, 0, Math.PI * 2);
+        ctx.arc(px, py, r * 2.4, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -1261,27 +2319,48 @@ export class TabletopEngine {
   drawRoomFog(ctx, ox, oy, ppm, rooms, isGM, isNight) {
     for (const rm of rooms || []) {
       if (rm.unlocked) continue;
-      const rx = ox + rm.x * ppm;
-      const ry = oy + rm.y * ppm;
-      const rw = rm.w * ppm;
-      const rh = rm.h * ppm;
+      let cx = 0, cy = 0;
+      ctx.beginPath();
+      if (rm.circle) {
+        cx = ox + rm.circle.cx * ppm;
+        cy = oy + rm.circle.cy * ppm;
+        ctx.arc(cx, cy, rm.circle.r * ppm, 0, Math.PI * 2);
+      } else if (rm.poly?.length) {
+        rm.poly.forEach(([px, py], i) => {
+          const sx = ox + px * ppm;
+          const sy = oy + py * ppm;
+          cx += sx; cy += sy;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        ctx.closePath();
+        cx /= rm.poly.length;
+        cy /= rm.poly.length;
+      } else {
+        const rx = ox + rm.x * ppm;
+        const ry = oy + rm.y * ppm;
+        const rw = rm.w * ppm;
+        const rh = rm.h * ppm;
+        cx = rx + rw / 2;
+        cy = ry + rh / 2;
+        ctx.rect(rx, ry, rw, rh);
+      }
+
       ctx.fillStyle = isGM
-        ? isNight
-          ? 'rgba(10, 20, 30, 0.44)'
-          : 'rgba(18, 28, 36, 0.48)'
+        ? isNight ? 'rgba(10, 20, 30, 0.44)' : 'rgba(18, 28, 36, 0.48)'
         : 'rgba(6, 12, 18, 0.94)';
-      ctx.fillRect(rx, ry, rw, rh);
+      ctx.fill();
       if (isGM) {
-        ctx.strokeStyle = 'rgba(212,168,83,0.45)';
+        ctx.strokeStyle = 'rgba(212,168,83,0.48)';
         ctx.setLineDash([6, 4]);
         ctx.lineWidth = 1.4;
-        ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2);
+        ctx.stroke();
         ctx.setLineDash([]);
-        ctx.font = '600 11px "Inter", sans-serif';
+        ctx.font = '600 10.5px "Inter", sans-serif';
         ctx.fillStyle = '#e5c074';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`🔒 ${rm.name}`, rx + rw / 2, ry + rh / 2);
+        ctx.fillText(`🔒 ${rm.name}`, cx, cy);
       }
     }
   }
