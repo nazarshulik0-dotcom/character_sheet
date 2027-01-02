@@ -366,9 +366,10 @@
       function renderMapSection() {
         const isGM = state.session.role === 'gm';
         const effectiveRole = isGM ? (state.ui.mapForceRole || 'gm') : 'player';
+        const roomParam = encodeURIComponent(state.roomCode || 'entropia-main');
         const mapUrl = effectiveRole === 'gm'
-          ? `${MAP_BASE_URL}?role=gm&mode=admin&admin=true&v=${state.ui.mapCacheBust}#admin`
-          : `${MAP_BASE_URL}?role=player&mode=player&v=${state.ui.mapCacheBust}#player`;
+          ? `${MAP_BASE_URL}?role=gm&mode=admin&admin=true&room=${roomParam}&v=${state.ui.mapCacheBust}#admin`
+          : `${MAP_BASE_URL}?role=player&mode=player&room=${roomParam}&v=${state.ui.mapCacheBust}#player`;
 
         return `
           <section class="bio-card glass-card sheet-panel char-card w-full bg-slate-900/90 border border-slate-800 rounded-2xl p-4 md:p-5 space-y-4 shadow-xl overflow-hidden">
@@ -376,10 +377,10 @@
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3 relative z-10">
               <div>
                 <div class="flex items-center gap-2">
-                  <h2 class="text-base font-black uppercase tracking-wider text-white">🗺️ Інтерактивна Карта «ЕНТРОПІЯ»</h2>
+                  <h2 class="text-base font-black uppercase tracking-wider text-white">🗺️ Інтерактивна Карта «ЕНТРОПІЯ» v2</h2>
                   <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${effectiveRole === 'gm' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'}">${effectiveRole === 'gm' ? '👑 Режим Адміна (Майстер)' : '👤 Режим Гравця'}</span>
                 </div>
-                <p class="text-xs text-slate-400 mt-0.5">Прямий міст <code class="text-emerald-400">entropia_ark_sync_channel</code> активний.</p>
+                <p class="text-xs text-slate-400 mt-0.5">Локальний трирівневий модуль <code class="text-emerald-400">./map/</code> (Континент → Карантинні Сади → Тактичний стіл) · <kbd class="text-slate-300">H</kbd> сховати UI.</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 ${isGM ? `
@@ -394,7 +395,7 @@
               </div>
             </div>
             <div class="w-full rounded-xl overflow-hidden border border-slate-800 bg-slate-950 relative z-10">
-              <iframe id="entropiaMapIframe" src="${esc(mapUrl)}" onload="setTimeout(() => window.broadcastCharacterToAether(window.getCurrentSheetCharacter(), window.isCurrentUserGM()), 500)" class="w-full ${state.ui.mapTall ? 'h-[84vh]' : 'h-[68vh]'} border-0" allow="fullscreen; clipboard-read; clipboard-write" title="Інтерактивна Карта Ентропії"></iframe>
+              <iframe id="entropiaMapIframe" src="${esc(mapUrl)}" onload="setTimeout(() => window.broadcastCharacterToAether(window.getCurrentSheetCharacter(), window.isCurrentUserGM()), 500)" style="width: 100%; height: ${state.ui.mapTall ? '84vh' : '68vh'}; min-height: 520px; border: 0; display: block;" class="w-full ${state.ui.mapTall ? 'h-[84vh]' : 'h-[68vh]'} border-0" allow="fullscreen; clipboard-read; clipboard-write" title="Інтерактивна Карта Ентропії"></iframe>
             </div>
           </section>
         `;

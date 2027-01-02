@@ -8,7 +8,7 @@
 
   const STORAGE_KEY = 'vitruvium_entropia_v10_sync';
   const IRMINSUL_STORAGE_KEY = 'entropia_irminsul_chronicle';
-  const MAP_BASE_URL = 'https://nazarshulik0-dotcom.github.io/entropia_map/';
+  const MAP_BASE_URL = './map/index.html';
   const IRMINSUL_SITE_URL = 'https://nazarshulik0-dotcom.github.io/NRI_IRMINSUL/';
   const GM_SECRET_PASSWORD = 'ентропія';
   const DEFAULT_ROOM_CODE = 'entropia-main';
@@ -30,7 +30,7 @@
     { id: 'synth_sector1', title: 'Сектор 1: Карантинні Сади (Біолюмінесценція)', freq1: 146.8, freq2: 220, lfo: 0.25, type: 'triangle' },
     { id: 'synth_sector2', title: 'Сектор 2: Іржаві Пустки (Індустріальний гул)', freq1: 73.4, freq2: 110, lfo: 0.12, type: 'sawtooth' },
     { id: 'synth_sector5', title: 'Сектор 5: Примарний Мегаполіс (Ехо мережі)', freq1: 130.8, freq2: 196, lfo: 0.32, type: 'sine' },
-    { id: 'synth_sector8', title: 'Сектор 8: Токсичні Джунглі (Пульс Скверни)', freq1: 65.4, freq2: 92.5, lfo: 0.45, type: 'triangle' }
+    { id: 'synth_sector8', title: 'Сектор 8: Іскажоні Джунглі (Пульс Скверни)', freq1: 65.4, freq2: 92.5, lfo: 0.45, type: 'triangle' }
   ];
 
   window.STORAGE_KEY = STORAGE_KEY;
