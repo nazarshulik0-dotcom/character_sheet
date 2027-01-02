@@ -9,6 +9,7 @@
  */
 
 import { SeededNoise2D } from './noise.js';
+import { drawAtlasSprite } from './art_assets.js';
 
 export const VITRUVIA_STATS = [
   { id: 'health', name: "Здоров'я", icon: '♥' },
@@ -1347,6 +1348,166 @@ export function buildStructureBlueprint(structure) {
     };
   }
 
+  // === 16b. МІЖСЕКТОРНА ГІРСЬКА БРАМА-ПЕРЕВАЛ (ШЛЮЗ VIII / ШЛЮЗ II, 3 ЯРУСИ) ===
+  if (type === 'sector_ridge_gate') {
+    const isWest = structure?.gateTargetSector === 8 || (structure?.x || 0) < 0;
+    const targetSectorLabel = isWest ? 'СЕКТОР VIII: ІСКАЖОНІ ДЖУНГЛІ' : 'СЕКТОР II: ІРЖАВІ ПУСТКИ';
+    const sector1SideX = isWest ? 42 : 10;
+    const outerSideX = isWest ? 10 : 42;
+    return {
+      title,
+      archetype: `Міжсекторна Гірська Брама (${isWest ? 'Шлюз VIII' : 'Шлюз II'}, 3 яруси)`,
+      biome: isWest ? 'mutation' : 'cliff',
+      widthM: 52,
+      heightM: 38,
+      cellSizeM: 1.5,
+      defaultGrid: 'square',
+      defaultFloorId: 'f1',
+      spawnPoints: isWest
+        ? [{ x: 37, y: 17 }, { x: 39, y: 19 }, { x: 37, y: 21 }]
+        : [{ x: 15, y: 17 }, { x: 13, y: 19 }, { x: 15, y: 21 }],
+      floors: [
+        {
+          id: 'f2',
+          levelLabel: 'Ярус 2',
+          elevationM: '+16 м',
+          name: 'Вартові Бастіони та Верхній Парапет',
+          biome: 'cliff',
+          ghostBelow: true,
+          rooms: [
+            { id: 'rm_gate_parapet', name: 'Верхній Парапет', x: 20, y: 4, w: 12, h: 30, unlocked: true },
+          ],
+          shapes: [
+            { kind: 'rect', x: 22, y: 9, w: 8, h: 20, fillDay: '#46545c', fillNight: '#1c2b34', stroke: '#d4a853', lw: 0.45, railing: true, shadow: true, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(26, 9, 5.4), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(26, 29, 5.4), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+          ],
+          walls: [],
+          doors: [],
+          lifts: [
+            { x: 26, y: 9, r: 1.55, label: '⇅ ЛІФТ' },
+            { x: 26, y: 29, r: 1.55, label: '⇅ ЛІФТ' },
+          ],
+          props: [
+            { kind: 'console', x: 26, y: 19, w: 2.8, h: 1.5 },
+            { kind: 'pillar', x: 23.2, y: 15, r: 0.9 }, { kind: 'pillar', x: 28.8, y: 23, r: 0.9 },
+          ],
+          labels: [
+            { x: 26, y: 3.0, text: 'ПІВНІЧНИЙ ХРЕБЕТ (+24 м)', muted: true },
+            { x: 26, y: 19, text: 'МІСТОК НАД ШЛЮЗОМ' },
+            { x: 26, y: 35.0, text: 'ПІВДЕННИЙ ХРЕБЕТ (+24 м)', muted: true },
+          ],
+        },
+        {
+          id: 'f1',
+          levelLabel: 'Ярус 1',
+          elevationM: '0 м',
+          name: 'Гірський Перевал і Карантинний Шлюз',
+          biome: isWest ? 'mutation' : 'cliff',
+          ghostBelow: false,
+          rooms: [
+            {
+              id: 'rm_pass_s1',
+              name: 'Підхід з боку Сектора I',
+              x: isWest ? 26 : 0,
+              y: 10,
+              w: 26,
+              h: 18,
+              unlocked: true,
+            },
+            {
+              id: 'rm_bastion_n',
+              name: 'Північний Бастіон',
+              circle: { cx: 26, cy: 9, r: 5.5 },
+              unlocked: false,
+            },
+            {
+              id: 'rm_bastion_s',
+              name: 'Південний Бастіон',
+              circle: { cx: 26, cy: 29, r: 5.5 },
+              unlocked: false,
+            },
+            {
+              id: 'rm_pass_out',
+              name: `Шлях до ${isWest ? 'Сектора VIII' : 'Сектора II'}`,
+              x: isWest ? 0 : 26,
+              y: 10,
+              w: 26,
+              h: 18,
+              unlocked: false,
+            },
+          ],
+          shapes: [
+            // Північні та південні скельні уступи перевалу
+            { kind: 'poly', surface: 'cliff', pts: [[0, 0], [52, 0], [52, 9], [32, 11.8], [20, 11.8], [0, 9]], fillDay: '#3e4648', fillNight: '#18222a', stroke: '#8f9aa0', lw: 0.55 },
+            { kind: 'poly', surface: 'cliff', pts: [[0, 29], [20, 26.2], [32, 26.2], [52, 29], [52, 38], [0, 38]], fillDay: '#3e4648', fillNight: '#18222a', stroke: '#8f9aa0', lw: 0.55 },
+            // Горизонтальна камʼяно-титанова дорога перевалу (1:1 зі спрайтом sector_ridge_gate!)
+            { kind: 'rect', x: 0, y: 12, w: 52, h: 14, fillDay: '#5f696e', fillNight: '#1e2c36', stroke: '#d4a853', lw: 0.55, tileGrid: true, shadow: true },
+            // Центральна вертикальна рама гермоворіт
+            { kind: 'rect', x: 24.4, y: 11.5, w: 3.2, h: 15, fillDay: '#3a464e', fillNight: '#162430', stroke: '#67e8f9', lw: 0.72 },
+            // Парні шестигранні вартові бастіони
+            { kind: 'poly', pts: ttHexPts(26, 9, 5.4), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+            { kind: 'poly', pts: ttHexPts(26, 29, 5.4), fillDay: '#526268', fillNight: '#1c2f3b', stroke: '#e2c275', lw: 0.65, shadow: true, tileGrid: true },
+          ],
+          walls: [
+            { x1: 26, y1: 11.5, x2: 26, y2: 14.5 },
+            { x1: 26, y1: 23.5, x2: 26, y2: 26.5 },
+          ],
+          doors: [{ x: 26, y: 19, w: 9.0, horiz: false, label: 'КАРАНТИННИЙ ШЛЮЗ' }],
+          lifts: [
+            { x: 26, y: 9, r: 1.55, label: '⇅ ЛІФТ' },
+            { x: 26, y: 29, r: 1.55, label: '⇅ ЛІФТ' },
+          ],
+          props: [
+            { kind: 'console', x: isWest ? 30.8 : 21.2, y: 15.2, w: 2.6, h: 1.2 },
+            { kind: 'pillar', x: 20, y: 14, r: 1.0 }, { kind: 'pillar', x: 32, y: 14, r: 1.0 },
+            { kind: 'pillar', x: 20, y: 24, r: 1.0 }, { kind: 'pillar', x: 32, y: 24, r: 1.0 },
+            { kind: 'tree', x: sector1SideX, y: 5.5, r: 2.6 },
+            { kind: 'tree', x: sector1SideX, y: 32.5, r: 2.6 },
+            { kind: 'rubble', x: outerSideX, y: 6.2, r: 2.1 },
+            { kind: 'rubble', x: outerSideX, y: 31.8, r: 2.2 },
+          ],
+          labels: [
+            { x: sector1SideX, y: 24.0, text: 'СЕКТОР I: КАРАНТИННІ САДИ' },
+            { x: outerSideX, y: 24.0, text: targetSectorLabel },
+          ],
+        },
+        {
+          id: 'f0',
+          levelLabel: 'Ярус −1',
+          elevationM: '−10 м',
+          name: 'Карантинний Бункер Дезактивації',
+          biome: 'underground',
+          ghostBelow: false,
+          rooms: [
+            { id: 'rm_decon_chamber', name: 'Камера Фільтрації', x: 14, y: 12, w: 24, h: 14, unlocked: true },
+            { id: 'rm_bypass', name: 'Аварійний Обхідний Тунель', x: 4, y: 15, w: 10, h: 8, unlocked: false },
+          ],
+          shapes: [
+            { kind: 'rect', x: 4, y: 15.5, w: 44, h: 7, fillDay: '#26343c', fillNight: '#101c24', stroke: '#4ca4b8', lw: 0.45, tileGrid: true },
+            { kind: 'rect', x: 16, y: 11, w: 20, h: 16, fillDay: '#2c3d46', fillNight: '#14222c', stroke: '#67e8f9', lw: 0.65, shadow: true, tileGrid: true },
+          ],
+          walls: [],
+          doors: [
+            { x: 16, y: 19, w: 3.4, horiz: false, label: 'ГЕРМОДВЕРІ' },
+            { x: 36, y: 19, w: 3.4, horiz: false, label: 'ГЕРМОДВЕРІ' },
+          ],
+          lifts: [
+            { x: 26, y: 13.5, r: 1.5, label: '⇅ ПН' },
+            { x: 26, y: 24.5, r: 1.5, label: '⇅ ПД' },
+          ],
+          props: [
+            { kind: 'turbine', x: 20.5, y: 19, r: 2.1 },
+            { kind: 'turbine', x: 31.5, y: 19, r: 2.1 },
+            { kind: 'console', x: 26, y: 19, w: 2.6, h: 1.2 },
+            { kind: 'crate', x: 18, y: 13.2, w: 2.0, h: 1.2 },
+          ],
+          labels: [{ x: 26, y: 19, text: 'БЛОК ДЕЗАКТИВАЦІЇ' }],
+        },
+      ],
+    };
+  }
+
   // === 17. СЕРЕДНІЙ БІОКУПОЛ / ОРАНЖЕРЕЯ (standard / miko / hydro / cryo_flora / seed_vault) ===
   if (type === 'biodome_medium') {
     const isMiko = variant === 'miko';
@@ -1491,8 +1652,88 @@ export class TabletopEngine {
   constructor() {
     this.customBgImg = null;
     this.customBgSrc = '';
+    this.artAssets = null;
     this.backdropCanvas = document.createElement('canvas');
     this.backdropKey = '';
+  }
+
+  applyPaintedArt(art) {
+    this.artAssets = art;
+    this.backdropKey = '';
+  }
+
+  getSurfacePattern(ctx, surfaceKey, ppm, ox = 0, oy = 0, isNight = false) {
+    const src =
+      (isNight && this.artAssets?.ttSurfacesNight?.[surfaceKey]) ||
+      this.artAssets?.ttSurfaces?.[surfaceKey];
+    if (!src) return null;
+    const pat = ctx.createPattern(src, 'repeat');
+    if (pat && typeof DOMMatrix !== 'undefined' && typeof pat.setTransform === 'function') {
+      const targetWorldM =
+        surfaceKey === 'water'
+          ? 12
+          : surfaceKey === 'forest' || surfaceKey === 'cliff'
+            ? 10
+            : 9;
+      const scale = Math.max(0.05, (targetWorldM * ppm) / 512);
+      pat.setTransform(new DOMMatrix([scale, 0, 0, scale, ox, oy]));
+    }
+    return pat;
+  }
+
+  drawWorldLockedGround(ctx, ox, oy, boardW, boardH, ppm, bp, floor, isNight) {
+    const biome = floor.biome || bp.biome || 'forest';
+    let surfaceKey = 'forest';
+    let tint = 'rgba(0,0,0,0)';
+    if (biome === 'cliff' || biome === 'crater') {
+      surfaceKey = 'cliff';
+      tint = biome === 'crater' ? 'rgba(18, 34, 28, 0.24)' : 'rgba(12, 18, 22, 0.14)';
+    } else if (biome === 'water_chasm' || biome === 'ciel_moat' || biome === 'ocean_shore') {
+      surfaceKey = 'water';
+      tint = 'rgba(6, 26, 38, 0.18)';
+    } else if (biome === 'underground' || biome === 'void') {
+      surfaceKey = 'tech';
+      tint = biome === 'void' ? 'rgba(4, 10, 18, 0.72)' : 'rgba(8, 16, 24, 0.44)';
+    } else if (biome === 'mutation') {
+      surfaceKey = 'forest';
+      tint = 'rgba(86, 18, 36, 0.24)';
+    }
+
+    const pat = this.getSurfacePattern(ctx, surfaceKey, ppm, ox, oy, isNight);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox, oy, boardW, boardH);
+    ctx.clip();
+
+    ctx.fillStyle = pat || (isNight ? '#0a1922' : '#1a2e28');
+    ctx.fillRect(ox, oy, boardW, boardH);
+
+    if (tint !== 'rgba(0,0,0,0)') {
+      ctx.fillStyle = tint;
+      ctx.fillRect(ox, oy, boardW, boardH);
+    }
+    if (biome === 'mutation') {
+      const mg = ctx.createLinearGradient(ox, oy, ox + boardW, oy + boardH);
+      mg.addColorStop(0, 'rgba(148, 28, 62, 0.34)');
+      mg.addColorStop(0.55, 'rgba(64, 20, 42, 0.08)');
+      mg.addColorStop(1, 'rgba(12, 34, 28, 0.12)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(ox, oy, boardW, boardH);
+    }
+    // Світова радіальна віньєтка (привʼязана до центру карти, не до екрану)
+    const vig = ctx.createRadialGradient(
+      ox + boardW * 0.5,
+      oy + boardH * 0.5,
+      Math.min(boardW, boardH) * 0.28,
+      ox + boardW * 0.5,
+      oy + boardH * 0.5,
+      Math.hypot(boardW, boardH) * 0.58
+    );
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, isNight ? 'rgba(2, 6, 14, 0.58)' : 'rgba(4, 10, 12, 0.38)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(ox, oy, boardW, boardH);
+    ctx.restore();
   }
 
   setCustomBackground(dataUrl) {
@@ -1510,15 +1751,70 @@ export class TabletopEngine {
 
   ensureBackdrop(bp, floor, isNight) {
     const biome = floor.biome || bp.biome || 'forest';
-    const key = `${bp.title}|${floor.id}|${biome}|${isNight ? 'N' : 'D'}`;
+    const hasArt = !!this.artAssets?.ttSurfaces;
+    const key = `${bp.title}|${floor.id}|${biome}|${isNight ? 'N' : 'D'}|${hasArt ? 'A' : 'P'}`;
     if (this.backdropKey === key) return this.backdropCanvas;
     this.backdropKey = key;
 
-    const W = 384;
-    const H = Math.max(224, Math.round((W * bp.heightM) / bp.widthM));
+    const W = hasArt ? 512 : 384;
+    const H = Math.max(hasArt ? 320 : 224, Math.round((W * bp.heightM) / bp.widthM));
     this.backdropCanvas.width = W;
     this.backdropCanvas.height = H;
     const ctx = this.backdropCanvas.getContext('2d');
+
+    if (hasArt) {
+      const surf = this.artAssets.ttSurfaces;
+      let tile = surf.forest;
+      let tint = 'rgba(0,0,0,0)';
+      if (biome === 'cliff' || biome === 'crater') {
+        tile = surf.cliff;
+        tint = biome === 'crater' ? 'rgba(18, 34, 28, 0.24)' : 'rgba(12, 18, 22, 0.14)';
+      } else if (biome === 'water_chasm' || biome === 'ciel_moat' || biome === 'ocean_shore') {
+        tile = surf.water;
+        tint = 'rgba(6, 26, 38, 0.18)';
+      } else if (biome === 'underground' || biome === 'void') {
+        tile = surf.tech;
+        tint = biome === 'void' ? 'rgba(4, 10, 18, 0.72)' : 'rgba(8, 16, 24, 0.44)';
+      } else if (biome === 'mutation') {
+        tile = surf.forest;
+        tint = 'rgba(86, 18, 36, 0.28)';
+      }
+
+      const pat = ctx.createPattern(tile, 'repeat');
+      if (pat && typeof DOMMatrix !== 'undefined' && typeof pat.setTransform === 'function') {
+        const s = 0.56;
+        pat.setTransform(new DOMMatrix().scale(s, s));
+      }
+      ctx.fillStyle = pat || '#1a2e28';
+      ctx.fillRect(0, 0, W, H);
+
+      // Біомне тонування
+      if (tint !== 'rgba(0,0,0,0)') {
+        ctx.fillStyle = tint;
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (biome === 'mutation') {
+        const mg = ctx.createLinearGradient(0, 0, W, H);
+        mg.addColorStop(0, 'rgba(148, 28, 62, 0.34)');
+        mg.addColorStop(0.55, 'rgba(64, 20, 42, 0.08)');
+        mg.addColorStop(1, 'rgba(12, 34, 28, 0.12)');
+        ctx.fillStyle = mg;
+        ctx.fillRect(0, 0, W, H);
+      }
+      // Нічний світловий градієнт
+      if (isNight) {
+        ctx.fillStyle = 'rgba(6, 18, 34, 0.52)';
+        ctx.fillRect(0, 0, W, H);
+      }
+      // Мʼяка віньєтка для глибини VTT-дошки
+      const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.24, W * 0.5, H * 0.5, Math.hypot(W, H) * 0.56);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(1, isNight ? 'rgba(2, 6, 14, 0.62)' : 'rgba(4, 10, 12, 0.42)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+      return this.backdropCanvas;
+    }
+
     const img = ctx.createImageData(W, H);
     const d = img.data;
 
@@ -1614,7 +1910,11 @@ export class TabletopEngine {
     if (this.customBgImg) {
       ctx.drawImage(this.customBgImg, tl.x, tl.y, boardW, boardH);
     } else {
-      ctx.drawImage(this.ensureBackdrop(bp, floor, isNight), tl.x, tl.y, boardW, boardH);
+      if (this.artAssets?.ttSurfaces) {
+        this.drawWorldLockedGround(ctx, tl.x, tl.y, boardW, boardH, ppm, bp, floor, isNight);
+      } else {
+        ctx.drawImage(this.ensureBackdrop(bp, floor, isNight), tl.x, tl.y, boardW, boardH);
+      }
 
       if (floor.ghostBelow) {
         const baseFloor = bp.floors.find((f) => f.id === bp.defaultFloorId) || bp.floors[bp.floors.length - 1];
@@ -1675,13 +1975,15 @@ export class TabletopEngine {
     const step = stepM * ppm;
     if (step >= 8) {
       const b = ctx.canvas;
-      for (let x = ox % step; x < b.width; x += step) {
+      const startX = (((ox % step) + step) % step) - step;
+      const startY = (((oy % step) + step) % step) - step;
+      for (let x = startX; x < b.width; x += step) {
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, b.height);
         ctx.stroke();
       }
-      for (let y = oy % step; y < b.height; y += step) {
+      for (let y = startY; y < b.height; y += step) {
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(b.width, y);
@@ -1692,6 +1994,25 @@ export class TabletopEngine {
   }
 
   drawFloorShapes(ctx, ox, oy, ppm, floor, isNight, timeSec) {
+    const techPat = this.getSurfacePattern(ctx, 'tech', ppm, ox, oy, isNight);
+    const cliffPat = this.getSurfacePattern(ctx, 'cliff', ppm, ox, oy, isNight);
+    const waterPat = this.getSurfacePattern(ctx, 'water', ppm, ox, oy, isNight);
+    const fillArchitectural = (fillCol, overridePat = null) => {
+      const pat = overridePat || techPat;
+      if (!pat) {
+        ctx.fillStyle = fillCol;
+        ctx.fill();
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = pat;
+      ctx.fill();
+      ctx.globalAlpha = isNight ? 0.56 : overridePat ? 0.28 : 0.44;
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.restore();
+    };
+
     for (const sh of floor.shapes || []) {
       if (sh.kind === 'path') {
         if (!sh.pts?.length) continue;
@@ -1717,20 +2038,29 @@ export class TabletopEngine {
         const r = sh.r * ppm;
         const wg = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
         if (isNight) {
-          wg.addColorStop(0, '#0e4c64');
-          wg.addColorStop(0.7, '#0a3346');
-          wg.addColorStop(1, '#105068');
+          wg.addColorStop(0, 'rgba(14, 76, 100, 0.65)');
+          wg.addColorStop(0.7, 'rgba(10, 51, 70, 0.72)');
+          wg.addColorStop(1, 'rgba(16, 80, 104, 0.85)');
         } else {
-          wg.addColorStop(0, '#1e6478');
-          wg.addColorStop(0.72, '#17485a');
-          wg.addColorStop(1, '#3c96ac');
+          wg.addColorStop(0, 'rgba(30, 100, 120, 0.35)');
+          wg.addColorStop(0.72, 'rgba(23, 72, 90, 0.42)');
+          wg.addColorStop(1, 'rgba(60, 150, 172, 0.65)');
         }
-        ctx.fillStyle = wg;
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
+        if (waterPat) {
+          ctx.save();
+          ctx.fillStyle = waterPat;
+          ctx.fill();
+          ctx.fillStyle = wg;
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = wg;
+          ctx.fill();
+        }
         if (sh.foam) {
-          ctx.strokeStyle = isNight ? 'rgba(125,211,252,0.34)' : 'rgba(202,244,250,0.48)';
+          ctx.strokeStyle = isNight ? 'rgba(125,211,252,0.38)' : 'rgba(202,244,250,0.55)';
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(cx, cy, r * (0.94 + 0.02 * Math.sin(timeSec * 1.8)), 0, Math.PI * 2);
@@ -1741,10 +2071,11 @@ export class TabletopEngine {
         const sy = oy + sh.y * ppm;
         const sw = sh.w * ppm;
         const shh = sh.h * ppm;
-        ctx.fillStyle = isNight ? '#1b2830' : '#4a565a';
+        ctx.beginPath();
+        ctx.rect(sx, sy, sw, shh);
+        fillArchitectural(isNight ? '#1b2830' : '#4a565a');
         ctx.strokeStyle = '#cbd5e1';
         ctx.lineWidth = 1.3;
-        ctx.fillRect(sx, sy, sw, shh);
         ctx.strokeRect(sx, sy, sw, shh);
         const steps = 6;
         ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
@@ -1765,8 +2096,9 @@ export class TabletopEngine {
           ctx.fillStyle = 'rgba(0,0,0,0.36)';
           ctx.fillRect(sx + 5, sy + 6, sw, shh);
         }
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fillRect(sx, sy, sw, shh);
+        ctx.beginPath();
+        ctx.rect(sx, sy, sw, shh);
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         if (sh.tileGrid) {
           ctx.beginPath();
           ctx.rect(sx, sy, sw, shh);
@@ -1791,8 +2123,7 @@ export class TabletopEngine {
         }
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         if (sh.stroke && sh.stroke !== 'none') {
           ctx.strokeStyle = sh.stroke;
           ctx.lineWidth = Math.max(1.2, (sh.lw || 0.4) * ppm);
@@ -1802,8 +2133,7 @@ export class TabletopEngine {
         ctx.beginPath();
         ctx.arc(ox + sh.cx * ppm, oy + sh.cy * ppm, sh.rOuter * ppm, 0, Math.PI * 2, false);
         ctx.arc(ox + sh.cx * ppm, oy + sh.cy * ppm, sh.rInner * ppm, 0, Math.PI * 2, true);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         ctx.strokeStyle = sh.stroke;
         ctx.lineWidth = Math.max(1.1, (sh.lw || 0.3) * ppm);
         if (sh.railing) ctx.setLineDash([6, 4]);
@@ -1831,8 +2161,7 @@ export class TabletopEngine {
           ctx.fill();
         }
         traceArc(0, 0);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay);
         ctx.strokeStyle = sh.stroke || '#d4a853';
         ctx.lineWidth = Math.max(1.5, (sh.lw || 0.45) * ppm);
         if (sh.railing) ctx.setLineDash([6, 4]);
@@ -1856,8 +2185,7 @@ export class TabletopEngine {
           ctx.fill();
         }
         tracePoly(0, 0);
-        ctx.fillStyle = isNight ? sh.fillNight : sh.fillDay;
-        ctx.fill();
+        fillArchitectural(isNight ? sh.fillNight : sh.fillDay, sh.surface === 'cliff' ? cliffPat : null);
         if (sh.tileGrid) {
           tracePoly(0, 0);
           this.drawTileLinesClipped(ctx, ox, oy, ppm, 2);
@@ -1989,47 +2317,96 @@ export class TabletopEngine {
   }
 
   drawProps(ctx, ox, oy, ppm, floor, isNight, timeSec) {
+    const hasAtlas = !!this.artAssets?.structuresAtlas;
+    const isMutationBiome = (floor.biome || '') === 'mutation';
     for (const p of floor.props || []) {
       const px = ox + p.x * ppm;
       const py = oy + p.y * ppm;
       if (p.kind === 'tree') {
         const r = p.r * ppm;
-        ctx.fillStyle = 'rgba(0,0,0,0.36)';
-        ctx.beginPath();
-        ctx.arc(px + r * 0.25, py + r * 0.3, r * 1.02, 0, Math.PI * 2);
-        ctx.fill();
-        // 3-пелюсткова крона
-        for (const [dx, dy, sr, col] of [
-          [-0.22, -0.18, 0.72, isNight ? '#155447' : '#286e4d'],
-          [0.26, -0.1, 0.68, isNight ? '#124a40' : '#225e44'],
-          [0, 0.22, 0.74, isNight ? '#0e3c36' : '#1b4f3a'],
-        ]) {
-          ctx.fillStyle = col;
+        const hash = Math.abs(Math.round(p.x * 7 + p.y * 13));
+        const treeKey = isMutationBiome
+          ? 'vtt_tree_crimson'
+          : hash % 3 === 0
+            ? 'vtt_tree'
+            : hash % 3 === 1
+              ? 'vtt_tree_prism'
+              : 'vtt_tree_umbrella';
+        if (isNight) {
+          const pulse = 0.62 + 0.38 * Math.sin(timeSec * 1.6 + p.x * 0.7);
+          const col = isMutationBiome ? '232, 92, 168' : hash % 3 === 1 ? '78, 238, 224' : '64, 218, 214';
+          const hg = ctx.createRadialGradient(px, py, r * 0.1, px, py, r * 1.75);
+          hg.addColorStop(0, `rgba(${col}, ${(0.34 * pulse).toFixed(2)})`);
+          hg.addColorStop(1, `rgba(${col}, 0)`);
+          ctx.fillStyle = hg;
           ctx.beginPath();
-          ctx.arc(px + dx * r, py + dy * r, sr * r, 0, Math.PI * 2);
+          ctx.arc(px, py, r * 1.75, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.fillStyle = isNight ? '#217c69' : '#3d9868';
+        ctx.fillStyle = 'rgba(0,0,0,0.36)';
         ctx.beginPath();
-        ctx.arc(px - r * 0.16, py - r * 0.18, r * 0.45, 0, Math.PI * 2);
+        ctx.arc(px + r * 0.22, py + r * 0.26, r * 0.96, 0, Math.PI * 2);
         ctx.fill();
+        if (hasAtlas) {
+          const sz = r * 2.55;
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(((p.x * 1.37 + p.y * 0.91) % 6.283));
+          drawAtlasSprite(ctx, this.artAssets, treeKey, isNight, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        } else {
+          // 3-пелюсткова крона
+          for (const [dx, dy, sr, col] of [
+            [-0.22, -0.18, 0.72, isNight ? '#155447' : '#286e4d'],
+            [0.26, -0.1, 0.68, isNight ? '#124a40' : '#225e44'],
+            [0, 0.22, 0.74, isNight ? '#0e3c36' : '#1b4f3a'],
+          ]) {
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.arc(px + dx * r, py + dy * r, sr * r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = isNight ? '#217c69' : '#3d9868';
+          ctx.beginPath();
+          ctx.arc(px - r * 0.16, py - r * 0.18, r * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (p.kind === 'mushroom_giant') {
         const r = p.r * ppm;
+        if (isNight) {
+          const pulse = 0.62 + 0.38 * Math.sin(timeSec * 1.5 + p.x * 0.9);
+          const hg = ctx.createRadialGradient(px, py, r * 0.1, px, py, r * 1.8);
+          hg.addColorStop(0, `rgba(116, 224, 248, ${(0.38 * pulse).toFixed(2)})`);
+          hg.addColorStop(1, 'rgba(116, 224, 248, 0)');
+          ctx.fillStyle = hg;
+          ctx.beginPath();
+          ctx.arc(px, py, r * 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.fillStyle = 'rgba(0,0,0,0.38)';
         ctx.beginPath();
-        ctx.arc(px + r * 0.2, py + r * 0.24, r, 0, Math.PI * 2);
+        ctx.arc(px + r * 0.18, py + r * 0.22, r * 0.96, 0, Math.PI * 2);
         ctx.fill();
-        const mg = ctx.createRadialGradient(px - r * 0.2, py - r * 0.2, r * 0.1, px, py, r);
-        mg.addColorStop(0, isNight ? '#99f6e4' : '#a7f3d0');
-        mg.addColorStop(0.65, isNight ? '#2ea8a4' : '#409890');
-        mg.addColorStop(1, '#1a4c56');
-        ctx.fillStyle = mg;
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(204, 251, 241, 0.5)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
+        if (hasAtlas) {
+          const sz = r * 2.55;
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(((p.x * 2.13 - p.y * 0.77) % 6.283));
+          drawAtlasSprite(ctx, this.artAssets, 'vtt_mushroom', isNight, -sz * 0.5, -sz * 0.5, sz, sz);
+          ctx.restore();
+        } else {
+          const mg = ctx.createRadialGradient(px - r * 0.2, py - r * 0.2, r * 0.1, px, py, r);
+          mg.addColorStop(0, isNight ? '#99f6e4' : '#a7f3d0');
+          mg.addColorStop(0.65, isNight ? '#2ea8a4' : '#409890');
+          mg.addColorStop(1, '#1a4c56');
+          ctx.fillStyle = mg;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(204, 251, 241, 0.5)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
       } else if (p.kind === 'crystal_cluster') {
         const r = p.r * ppm;
         const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.0 + p.x);

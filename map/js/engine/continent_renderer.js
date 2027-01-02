@@ -8,7 +8,8 @@
 
 import { SeededNoise2D, smoothstep, lerp, clamp } from './noise.js';
 import { SECTORS, CONTINENT_RUIN_SILHOUETTES, MARKER_CATEGORIES } from '../data/world_lore.js';
-import { sampleArkContinent, snapToSectorLand, ARK_SEA_LEVEL } from './ark_geography.js';
+import { sampleArkContinent, snapToSectorLand, regionKmToContinent, ARK_SEA_LEVEL } from './ark_geography.js';
+import { drawAtlasSprite } from './art_assets.js';
 
 const CONT_BAKE_SIZE = 768;
 const CONT_WORLD_SPAN = 1.0;
@@ -16,6 +17,7 @@ const CONT_WORLD_SPAN = 1.0;
 export class ContinentRenderer {
   constructor(mistCanvas) {
     this.mistCanvas = mistCanvas;
+    this.artAssets = null;
     this.texNoise = new SeededNoise2D(7331);
     this.detailNoise = new SeededNoise2D(3917);
 
@@ -40,6 +42,65 @@ export class ContinentRenderer {
     });
 
     this.bakeTerrain();
+  }
+
+  applyPaintedArt(art) {
+    this.artAssets = art;
+    if (!art?.continentDay) return;
+
+    const dCtx = this.terrainDayCanvas.getContext('2d');
+    dCtx.clearRect(0, 0, CONT_BAKE_SIZE, CONT_BAKE_SIZE);
+    dCtx.drawImage(art.continentDay, 0, 0, CONT_BAKE_SIZE, CONT_BAKE_SIZE);
+
+    const nCtx = this.terrainNightCanvas.getContext('2d');
+    nCtx.clearRect(0, 0, CONT_BAKE_SIZE, CONT_BAKE_SIZE);
+    nCtx.drawImage(art.continentDay, 0, 0, CONT_BAKE_SIZE, CONT_BAKE_SIZE);
+    const nImg = nCtx.getImageData(0, 0, CONT_BAKE_SIZE, CONT_BAKE_SIZE);
+    const nd = nImg.data;
+    for (let i = 0; i < CONT_BAKE_SIZE * CONT_BAKE_SIZE; i++) {
+      const o = i * 4;
+      const a = nd[o + 3];
+      if (a < 4) continue;
+      const r = nd[o];
+      const g = nd[o + 1];
+      const b = nd[o + 2];
+      const sid = this.sectorMap[i];
+      const rv = this.riverMap[i];
+      let nr = r * 0.25 + 3;
+      let ng = g * 0.37 + 8;
+      let nb = b * 0.56 + 16;
+      if (rv > 0.45 || (b > 130 && g > 105 && b > r + 25)) {
+        ng += 32;
+        nb += 48;
+      } else if (sid === 1 && g > r + 18) {
+        const sp = this.texNoise.fbm((i % CONT_BAKE_SIZE) * 0.03, Math.floor(i / CONT_BAKE_SIZE) * 0.03, 2);
+        if (sp > 0.56) {
+          ng += (sp - 0.56) * 140;
+          nb += (sp - 0.56) * 110;
+        }
+      } else if (sid === 8 && r > g + 26) {
+        nr += 38;
+        nb += 18;
+      } else if (sid === 0 && r > 175 && g > 155) {
+        nr += 24;
+        ng += 24;
+        nb += 20;
+      }
+      nd[o] = clamp(Math.round(nr), 0, 255);
+      nd[o + 1] = clamp(Math.round(ng), 0, 255);
+      nd[o + 2] = clamp(Math.round(nb), 0, 255);
+    }
+    nCtx.putImageData(nImg, 0, 0);
+
+    // Дуже делікатні кільця Ковчега поверх живопису (без перекриття арт-деталей)
+    dCtx.save();
+    dCtx.globalAlpha = 0.5;
+    this.drawSubtleArkTraces(dCtx, false);
+    dCtx.restore();
+    nCtx.save();
+    nCtx.globalAlpha = 0.65;
+    this.drawSubtleArkTraces(nCtx, true);
+    nCtx.restore();
   }
 
   sampleElevation(wx, wy) {
@@ -357,7 +418,14 @@ export class ContinentRenderer {
     const cy = viewH * 0.5 - camera.y * baseRadius;
 
     // 1. Фон океану
-    const bg = ctx.createRadialGradient(cx, cy, baseRadius * 0.15, cx, cy, Math.max(viewW, viewH) * 0.9);
+    const bg = ctx.createRadialGradient(
+      cx,
+      cy,
+      baseRadius * 0.15,
+      cx,
+      cy,
+      Math.max(baseRadius * 2.2, Math.max(viewW, viewH) * 0.9)
+    );
     if (isNight) {
       bg.addColorStop(0, '#0c1c28');
       bg.addColorStop(0.6, '#07111a');
@@ -524,76 +592,129 @@ export class ContinentRenderer {
       ctx.translate(sx, sy);
 
       if (m.category === 'beacon') {
-        // Міні-силует зіркової вежі Маяка з мʼяким обертовим променем
+        // Мʼякий обертовий подвійний промінь Маяка (завжди живий)
         const ang = timeSec * 0.55 + m.x * 4;
         ctx.save();
         ctx.rotate(ang);
-        const beam = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
-        beam.addColorStop(0, isNight ? 'rgba(103, 232, 249, 0.42)' : 'rgba(103, 232, 249, 0.30)');
+        const beam = ctx.createRadialGradient(0, 0, 2, 0, 0, isNight ? 28 : 24);
+        beam.addColorStop(0, isNight ? 'rgba(103, 232, 249, 0.52)' : 'rgba(103, 232, 249, 0.34)');
         beam.addColorStop(1, 'rgba(103, 232, 249, 0)');
         ctx.fillStyle = beam;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.arc(0, 0, 22, -0.28, 0.28);
+        ctx.arc(0, 0, isNight ? 28 : 24, -0.28, 0.28);
         ctx.closePath();
         ctx.fill();
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.arc(0, 0, 22, Math.PI - 0.28, Math.PI + 0.28);
+        ctx.arc(0, 0, isNight ? 28 : 24, Math.PI - 0.28, Math.PI + 0.28);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
 
-        // 8-кутна платформа-основа
-        ctx.fillStyle = isSelected ? '#2e4a56' : '#0b1822';
-        ctx.strokeStyle = isSelected ? '#f5dfaa' : '#67e8f9';
-        ctx.lineWidth = isSelected ? 2 : 1.3;
-        ctx.beginPath();
-        for (let k = 0; k < 8; k++) {
-          const a = (k * Math.PI) / 4;
-          const r = k % 2 === 0 ? 9.5 : 5.8;
-          if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#a5f3fc';
-        ctx.beginPath();
-        ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (m.category === 'biodome') {
-        // Мініатюрний геодезичний купол
-        const r = isSelected ? 11 : 9.5;
-        ctx.fillStyle = isNight ? 'rgba(16, 78, 72, 0.85)' : 'rgba(66, 152, 128, 0.78)';
-        ctx.strokeStyle = isSelected ? '#f5dfaa' : '#a7f3d0';
-        ctx.lineWidth = isSelected ? 2 : 1.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(235, 248, 244, 0.65)';
-        ctx.lineWidth = 0.85;
-        for (let k = 0; k < 6; k++) {
-          const a = (k * Math.PI) / 3;
+        const sz = isSelected ? 28 : 24;
+        if (isSelected) {
+          ctx.strokeStyle = '#f5dfaa';
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          ctx.arc(0, 0, sz * 0.56, 0, Math.PI * 2);
           ctx.stroke();
         }
-      } else if (m.category === 'ruin_major') {
-        const r = isSelected ? 10 : 8.5;
-        ctx.strokeStyle = isSelected ? '#f5dfaa' : '#d4a853';
-        ctx.lineWidth = 2.0;
+        if (drawAtlasSprite(ctx, this.artAssets, 'beacon_raphael', isNight, -sz * 0.5, -sz * 0.5, sz, sz)) {
+          const corePulse = 0.72 + 0.28 * Math.sin(timeSec * 2.8 + m.x * 5);
+          const coreGlow = ctx.createRadialGradient(0, 0, 0.5, 0, 0, 7);
+          coreGlow.addColorStop(0, `rgba(186, 250, 255, ${(0.88 * corePulse).toFixed(2)})`);
+          coreGlow.addColorStop(1, 'rgba(103, 232, 249, 0)');
+          ctx.fillStyle = coreGlow;
+          ctx.beginPath();
+          ctx.arc(0, 0, 7, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // 8-кутна платформа-основа (резерв до завантаження атласу)
+          ctx.fillStyle = isSelected ? '#2e4a56' : '#0b1822';
+          ctx.strokeStyle = isSelected ? '#f5dfaa' : '#67e8f9';
+          ctx.lineWidth = isSelected ? 2 : 1.3;
+          ctx.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const a = (k * Math.PI) / 4;
+            const r = k % 2 === 0 ? 9.5 : 5.8;
+            if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#a5f3fc';
+          ctx.beginPath();
+          ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (m.category === 'biodome') {
+        const sz = isSelected ? 28 : 24;
+        ctx.fillStyle = 'rgba(2, 8, 12, 0.42)';
         ctx.beginPath();
-        ctx.arc(0, 0, r, 0.35, Math.PI * 1.72);
-        ctx.stroke();
-        ctx.fillStyle = '#1b2024';
-        ctx.beginPath();
-        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+        ctx.arc(1.5, 2.5, sz * 0.42, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
+        if (isSelected) {
+          ctx.strokeStyle = '#f5dfaa';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, sz * 0.56, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        if (!drawAtlasSprite(ctx, this.artAssets, 'biodome_mega', isNight, -sz * 0.5, -sz * 0.5, sz, sz)) {
+          const r = isSelected ? 11 : 9.5;
+          ctx.fillStyle = isNight ? 'rgba(16, 78, 72, 0.85)' : 'rgba(66, 152, 128, 0.78)';
+          ctx.strokeStyle = isSelected ? '#f5dfaa' : '#a7f3d0';
+          ctx.lineWidth = isSelected ? 2 : 1.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(235, 248, 244, 0.65)';
+          ctx.lineWidth = 0.85;
+          for (let k = 0; k < 6; k++) {
+            const a = (k * Math.PI) / 3;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+            ctx.stroke();
+          }
+        }
+      } else if (m.category === 'ruin_major') {
+        const sz = isSelected ? 26 : 22;
+        const pulse = 0.55 + 0.45 * Math.sin(timeSec * 2.1 + m.x * 7);
+        const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, sz * 0.62);
+        aura.addColorStop(0, `rgba(245, 198, 92, ${(0.28 * pulse).toFixed(2)})`);
+        aura.addColorStop(1, 'rgba(212, 168, 83, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, sz * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        if (isSelected) {
+          ctx.strokeStyle = '#f5dfaa';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, sz * 0.56, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        const ruinKey = Math.abs(Math.round((m.x + m.y) * 10) + (m.sectorId || 0)) % 2 === 0
+          ? 'ruin_orbital_ring'
+          : 'ruin_hex_spire';
+        if (!drawAtlasSprite(ctx, this.artAssets, ruinKey, isNight, -sz * 0.5, -sz * 0.5, sz, sz)) {
+          const r = isSelected ? 10 : 8.5;
+          ctx.strokeStyle = isSelected ? '#f5dfaa' : '#d4a853';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0.35, Math.PI * 1.72);
+          ctx.stroke();
+          ctx.fillStyle = '#1b2024';
+          ctx.beginPath();
+          ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
       } else {
         if (isSelected) {
           ctx.beginPath();
@@ -626,6 +747,24 @@ export class ContinentRenderer {
         ctx.fillText(m.title, 0, -17);
       }
       ctx.restore();
+    }
+
+    // Міні-силуети міжсекторних гірських брам-перевалів Сектора I (узгодження Рівень 1 ↔ Рівень 2)
+    if (this.artAssets?.structuresAtlas && (isGM || state.unlockedSectors[1])) {
+      const gates = [
+        { rx: -18.2, ry: -4.6, rot: -0.48 },
+        { rx: 15.7, ry: 0.6, rot: 0.45 },
+      ];
+      for (const g of gates) {
+        const c = regionKmToContinent(g.rx, g.ry);
+        const gx = cx + c.x * baseRadius;
+        const gy = cy + c.y * baseRadius;
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.rotate(g.rot);
+        drawAtlasSprite(ctx, this.artAssets, 'sector_ridge_gate', isNight, -7, -7, 14, 14);
+        ctx.restore();
+      }
     }
   }
 

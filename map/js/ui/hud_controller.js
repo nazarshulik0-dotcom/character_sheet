@@ -5,7 +5,7 @@
  */
 
 import { SECTORS, MARKER_CATEGORIES } from '../data/world_lore.js';
-import { SECTOR1_SUBZONES, SECTOR1_STRUCTURES } from '../data/sector1_gardens.js';
+import { SECTOR1_CONFIG, SECTOR1_SUBZONES, SECTOR1_STRUCTURES } from '../data/sector1_gardens.js';
 import { VITRUVIA_STATS, getActiveFloor, computeVitruviaPool, getCrystalFaceSvg } from '../engine/tabletop_engine.js';
 
 export function esc(val) {
@@ -197,15 +197,16 @@ export class HudController {
     this.el.scaleIndicator.hidden = false;
     if (st.tier === 'region') {
       const ppk = this.app.ensureRegionRenderer().getPxPerKm(viewW, viewH, this.app.cameras.region);
-      const kmChoices = [0.5, 1, 2, 5, 10];
-      let chosen = 5;
+      const pxPerDisplayKm = ppk / (SECTOR1_CONFIG.displayKmScale || 1);
+      const kmChoices = [0.5, 1, 2, 5, 10, 20, 30];
+      let chosen = 20;
       for (const c of kmChoices) {
-        if (c * ppk >= 55 && c * ppk <= 170) {
+        if (c * pxPerDisplayKm >= 55 && c * pxPerDisplayKm <= 170) {
           chosen = c;
           break;
         }
       }
-      this.el.scaleBar.style.width = `${Math.round(chosen * ppk)}px`;
+      this.el.scaleBar.style.width = `${Math.round(chosen * pxPerDisplayKm)}px`;
       this.el.scaleLabel.textContent = `${chosen} км`;
     } else if (st.tier === 'tabletop' && st.tabletop.blueprint) {
       const ppm = this.app.tabletopEngine.getPxPerMeter(viewW, viewH, this.app.cameras.tabletop, st.tabletop.blueprint);
@@ -255,7 +256,7 @@ export class HudController {
       `;
     } else if (st.tier === 'region') {
       const camZoom = this.app.cameras.region.zoom;
-      const lod = camZoom < 0.9 ? 'LOD 1' : camZoom < 1.9 ? 'LOD 2' : 'LOD 3';
+      const lod = camZoom < 1.12 ? 'LOD 1' : camZoom < 2.3 ? 'LOD 2' : camZoom < 4.2 ? 'LOD 3' : 'LOD 4';
       html = `
         <button type="button" class="dock-action ${st.tool === 'pan' ? 'is-active' : ''}" data-tool="pan">↖ Огляд</button>
         <button type="button" class="dock-action ${st.tool === 'ruler' ? 'is-active' : ''}" data-tool="ruler">📏 Маршрут</button>
@@ -611,7 +612,7 @@ export class HudController {
           <div class="meta-box"><div class="meta-box-k">Древні руїни</div><div class="meta-box-v">${sec.ruinCount}</div></div>
           <div class="meta-box"><div class="meta-box-k">Статус</div><div class="meta-box-v">${open ? 'Відкрито' : 'У димці'}</div></div>
         </div>
-        ${sec.hasRegionMap && (open || isGM) ? `<button type="button" class="panel-btn is-jade" id="insEnterRegion">↳ Увійти в регіон (50×66 км)</button>` : ''}
+        ${sec.hasRegionMap && (open || isGM) ? `<button type="button" class="panel-btn is-jade" id="insEnterRegion">↳ Увійти в регіон (120×158 км)</button>` : ''}
         ${isGM ? `<button type="button" class="panel-btn" id="insToggleSecMist">${open ? 'Сховати у димку' : 'Розвіяти димку сектора'}</button>` : ''}
       `;
       this.el.inspectorBody.querySelector('#insEnterRegion')?.addEventListener('click', () => this.app.enterRegion(sec.id));
@@ -624,12 +625,14 @@ export class HudController {
       const s = SECTOR1_STRUCTURES.find((x) => x.id === sel.id);
       if (!s) return;
       const cat = MARKER_CATEGORIES[s.category] || MARKER_CATEGORIES.note;
+      const dispScale = SECTOR1_CONFIG.displayKmScale || 1;
+      const dispDiam = (s.radiusKm * 2 * dispScale * 0.64).toFixed(1);
       this.el.inspectorKind.textContent = `${cat.glyph} ${s.subtitle || cat.label}`;
       this.el.inspectorTitle.textContent = s.title;
       this.el.inspectorBody.innerHTML = `
         <p class="inspector-desc">${esc(s.description)}</p>
         <div class="meta-grid">
-          <div class="meta-box"><div class="meta-box-k">Масштаб</div><div class="meta-box-v">Ø ${(s.radiusKm * 2).toFixed(1)} км</div></div>
+          <div class="meta-box"><div class="meta-box-k">Масштаб</div><div class="meta-box-v">Ø ${dispDiam} км</div></div>
           <div class="meta-box"><div class="meta-box-k">Інтерʼєр</div><div class="meta-box-v">Blueprint</div></div>
         </div>
         ${isGM && s.gmNotes ? `<div class="meta-box" style="border-color:var(--border-accent);"><div class="meta-box-k" style="color:var(--accent-amber);">Нотатка Майстра</div><div class="inspector-desc" style="font-size:11.5px;margin-top:3px;">${esc(s.gmNotes)}</div></div>` : ''}
