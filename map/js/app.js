@@ -336,14 +336,14 @@ class EntropiaMapApp {
     this.state.tool = 'pan';
     this.hud.renderAll();
     this.hud.updateScaleBar(this.viewW, this.viewH);
-    this.hud.toast('Сектор I: Карантинні Сади (50×66 км)');
+    this.hud.toast('Сектор I: Карантинні Сади (120×158 км)');
   }
 
   focusRegionPoint(x, y, zoom = 1.6) {
     const cam = this.cameras.region;
     cam.tx = x;
     cam.ty = y;
-    cam.tzoom = clamp(zoom, 0.55, 4.5);
+    cam.tzoom = clamp(zoom, 0.55, 7.5);
   }
 
   setRegionFilter(filter) {
@@ -1000,11 +1000,37 @@ class EntropiaMapApp {
 
   onWheel(e) {
     e.preventDefault();
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
     const cam = this.getActiveCamera();
-    const factor = e.deltaY < 0 ? 1.14 : 0.87;
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
     const minZ = this.state.tier === 'region' ? 0.6 : 0.65;
-    const maxZ = this.state.tier === 'region' ? 4.8 : 3.8;
-    cam.tzoom = clamp(cam.tzoom * factor, minZ, maxZ);
+    const maxZ = this.state.tier === 'region' ? 7.5 : 3.8;
+    const targetCam = { x: cam.tx, y: cam.ty, zoom: cam.tzoom };
+
+    if (this.state.tier === 'continent') {
+      const wBefore = this.continentRenderer.screenToWorld(sx, sy, this.viewW, this.viewH, targetCam);
+      cam.tzoom = clamp(cam.tzoom * factor, minZ, maxZ);
+      const baseR = Math.min(this.viewW, this.viewH) * 0.44 * cam.tzoom;
+      cam.tx = clamp(wBefore.x - (sx - this.viewW * 0.5) / baseR, -1.1, 1.1);
+      cam.ty = clamp(wBefore.y - (sy - this.viewH * 0.5) / baseR, -1.1, 1.1);
+    } else if (this.state.tier === 'region' && this.regionRenderer) {
+      const wBefore = this.regionRenderer.screenToWorld(sx, sy, this.viewW, this.viewH, targetCam);
+      cam.tzoom = clamp(cam.tzoom * factor, minZ, maxZ);
+      const ppk = this.regionRenderer.getPxPerKm(this.viewW, this.viewH, { x: cam.tx, y: cam.ty, zoom: cam.tzoom });
+      cam.tx = clamp(wBefore.x - (sx - this.viewW * 0.5) / ppk, -SECTOR1_CONFIG.halfW, SECTOR1_CONFIG.halfW);
+      cam.ty = clamp(wBefore.y - (sy - this.viewH * 0.5) / ppk, -SECTOR1_CONFIG.halfH, SECTOR1_CONFIG.halfH);
+    } else if (this.state.tier === 'tabletop' && this.state.tabletop.blueprint) {
+      const bp = this.state.tabletop.blueprint;
+      const wBefore = this.tabletopEngine.screenToWorld(sx, sy, this.viewW, this.viewH, targetCam, bp);
+      cam.tzoom = clamp(cam.tzoom * factor, minZ, maxZ);
+      const ppm = this.tabletopEngine.getPxPerMeter(this.viewW, this.viewH, { x: cam.tx, y: cam.ty, zoom: cam.tzoom }, bp);
+      cam.tx = clamp(wBefore.x - (sx - this.viewW * 0.5) / ppm, 0, bp.widthM);
+      cam.ty = clamp(wBefore.y - (sy - this.viewH * 0.5) / ppm, 0, bp.heightM);
+    } else {
+      cam.tzoom = clamp(cam.tzoom * factor, minZ, maxZ);
+    }
   }
 
   startLoop() {
@@ -1026,7 +1052,7 @@ class EntropiaMapApp {
         const zr = this.hud.el.bottomDock.querySelector('.zoom-readout');
         if (zr) {
           if (this.state.tier === 'region') {
-            const lod = cam.zoom < 0.9 ? 'LOD 1' : cam.zoom < 1.9 ? 'LOD 2' : 'LOD 3';
+            const lod = cam.zoom < 1.12 ? 'LOD 1' : cam.zoom < 2.3 ? 'LOD 2' : cam.zoom < 4.2 ? 'LOD 3' : 'LOD 4';
             zr.textContent = `${lod} · ${Math.round(cam.zoom * 100)}%`;
           } else {
             zr.textContent = `${Math.round(cam.zoom * 100)}%`;

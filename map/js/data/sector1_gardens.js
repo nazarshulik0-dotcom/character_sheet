@@ -17,6 +17,7 @@ export const SECTOR1_CONFIG = {
   heightKm: SECTOR1_PROJECTION.heightKm,
   halfW: SECTOR1_PROJECTION.halfW,
   halfH: SECTOR1_PROJECTION.halfH,
+  displayKmScale: 2.4, // Відображуваний масштаб експедиції (50×66 -> 120×158 км, як Сумеру)
   baseWalkSpeedKmH: 4.0, // Базова швидкість загону по стежках (км/год)
 };
 
@@ -561,6 +562,46 @@ export const SECTOR1_STRUCTURES = [
     gmNotes: 'Відкривається після активації Маяків.',
     gmOnly: false,
   },
+
+  // === МІЖСЕКТОРНІ ГІРСЬКІ БРАМИ-ПЕРЕВАЛИ ===
+  {
+    id: 's1_west_sector_gate',
+    kind: 'terminal',
+    category: 'terminal',
+    blueprintType: 'sector_ridge_gate',
+    gateTargetSector: 8,
+    subzoneId: 'sz_ancient_crater',
+    x: -18.2,
+    y: -4.6,
+    radiusKm: 1.45,
+    angle: -0.48,
+    lod: 1,
+    title: 'Західна Карантинна Брама (Шлюз VIII)',
+    subtitle: 'Гірський перевал до Іскажоних Джунглів',
+    description:
+      'Монументальний титаново-камʼяний шлюз, врізаний у західний гірський хребет Ковчега. Подвійні гермоворота та бірюзовий силовий контур стримують багряну біомасу Сектора VIII.',
+    gmNotes: 'Головний наземний перехід у Сектор VIII. Може бути відчинений ключем Архангела або обійдений через Тріщину Периметра на півдні.',
+    gmOnly: false,
+  },
+  {
+    id: 's1_east_sector_gate',
+    kind: 'terminal',
+    category: 'terminal',
+    blueprintType: 'sector_ridge_gate',
+    gateTargetSector: 2,
+    subzoneId: 'sz_hydro_east',
+    x: 15.7,
+    y: 0.6,
+    radiusKm: 1.45,
+    angle: 0.45,
+    lod: 1,
+    title: 'Східна Брама Хребта (Шлюз II)',
+    subtitle: 'Укріплений перевал до Іржавих Пусток',
+    description:
+      'Велична гірська брама-фортеця між скельними піками східного хребта. За масивними стулками починаються вітряні охристі каньйони Сектора II.',
+    gmNotes: 'Перехід у Сектор II: Іржаві Пустки. З бастіонів відкривається огляд на обидва регіони.',
+    gmOnly: false,
+  },
 ];
 
 // Ареали неземної флори й фауни Карантинних Садів
@@ -640,4 +681,6 @@ export const SECTOR1_TRAILS = [
   [[-4.2, 11.2], [-10.2, 11.8], [-7.4, 20.6], [0.0, 26.8]],
   [[-1.4, -17.2], [2.4, -19.6], [6.4, -21.2]],
   [[-1.4, -17.2], [-8.6, -16.8]],
+  [[-10.8, -6.2], [-14.6, -5.4], [-18.2, -4.6]],
+  [[8.9, 3.4], [12.4, 2.0], [15.7, 0.6]],
 ];

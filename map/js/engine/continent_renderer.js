@@ -8,7 +8,7 @@
 
 import { SeededNoise2D, smoothstep, lerp, clamp } from './noise.js';
 import { SECTORS, CONTINENT_RUIN_SILHOUETTES, MARKER_CATEGORIES } from '../data/world_lore.js';
-import { sampleArkContinent, snapToSectorLand, ARK_SEA_LEVEL } from './ark_geography.js';
+import { sampleArkContinent, snapToSectorLand, regionKmToContinent, ARK_SEA_LEVEL } from './ark_geography.js';
 import { drawAtlasSprite } from './art_assets.js';
 
 const CONT_BAKE_SIZE = 768;
@@ -418,7 +418,14 @@ export class ContinentRenderer {
     const cy = viewH * 0.5 - camera.y * baseRadius;
 
     // 1. Фон океану
-    const bg = ctx.createRadialGradient(cx, cy, baseRadius * 0.15, cx, cy, Math.max(viewW, viewH) * 0.9);
+    const bg = ctx.createRadialGradient(
+      cx,
+      cy,
+      baseRadius * 0.15,
+      cx,
+      cy,
+      Math.max(baseRadius * 2.2, Math.max(viewW, viewH) * 0.9)
+    );
     if (isNight) {
       bg.addColorStop(0, '#0c1c28');
       bg.addColorStop(0.6, '#07111a');
@@ -740,6 +747,24 @@ export class ContinentRenderer {
         ctx.fillText(m.title, 0, -17);
       }
       ctx.restore();
+    }
+
+    // Міні-силуети міжсекторних гірських брам-перевалів Сектора I (узгодження Рівень 1 ↔ Рівень 2)
+    if (this.artAssets?.structuresAtlas && (isGM || state.unlockedSectors[1])) {
+      const gates = [
+        { rx: -18.2, ry: -4.6, rot: -0.48 },
+        { rx: 15.7, ry: 0.6, rot: 0.45 },
+      ];
+      for (const g of gates) {
+        const c = regionKmToContinent(g.rx, g.ry);
+        const gx = cx + c.x * baseRadius;
+        const gy = cy + c.y * baseRadius;
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.rotate(g.rot);
+        drawAtlasSprite(ctx, this.artAssets, 'sector_ridge_gate', isNight, -7, -7, 14, 14);
+        ctx.restore();
+      }
     }
   }
 
