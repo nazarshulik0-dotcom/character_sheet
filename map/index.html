@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="uk" data-lighting="day">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="Інтерактивна трирівнева карта Ковчега Вавилонії (Ентропія): континент, Карантинні Сади масштабу Sumeru та тактичний стіл Вітрувія." />
+  <title>ЕНТРОПІЯ — Карта Ковчега Вавилонії</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><polygon points='16,2 29,16 16,30 3,16' fill='%23d4a853'/></svg>" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <script src="https://unpkg.com/mqtt@5.3.4/dist/mqtt.min.js" defer></script>
+  <link rel="stylesheet" href="./css/map.css?v=2.2.0" />
+</head>
+<body>
+  <!-- Boot Loader -->
+  <div id="bootOverlay" class="boot-overlay" role="status" aria-live="polite">
+    <div class="boot-title">ЕНТРОПІЯ</div>
+    <div class="boot-line"></div>
+    <div id="bootStatusText" class="boot-sub">Ініціалізація рельєфу Ковчега...</div>
+  </div>
+
+  <!-- Fullscreen Interactive Canvas -->
+  <canvas id="mapViewportCanvas" aria-label="Інтерактивна карта світу Ентропія"></canvas>
+  <div class="viewport-vignette" aria-hidden="true"></div>
+
+  <!-- Minimalist Floating Top Bar -->
+  <header id="topBar" class="top-bar hud-layer">
+    <nav class="crumb-cluster" aria-label="Навігація рівнями карти">
+      <button type="button" id="btnBrandHome" class="brand-mark" title="Повернутися до карти континенту">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Ентропія</span>
+      </button>
+      <div id="breadcrumbPill" class="glass-pill">
+        <button type="button" id="crumbContinent" class="crumb-btn is-active">Континент</button>
+        <span id="crumbSepRegion" class="crumb-sep" hidden>/</span>
+        <button type="button" id="crumbRegion" class="crumb-btn" hidden>Карантинні Сади</button>
+        <span id="crumbSepTabletop" class="crumb-sep" hidden>/</span>
+        <button type="button" id="crumbTabletop" class="crumb-btn" hidden>Тактичний стіл</button>
+      </div>
+    </nav>
+
+    <div class="top-actions">
+      <button type="button" id="btnToggleGmDock" class="icon-btn is-amber" hidden title="Відкрити або згорнути панель Майстра">
+        <span>Панель ГМ</span>
+      </button>
+      <button type="button" id="btnLightingToggle" class="icon-btn" title="Перемкнути День / Біолюмінесцентна ніч">
+        <span id="lightingIcon" aria-hidden="true">☀</span>
+        <span id="lightingLabel" class="crumb-hide-sm">День</span>
+      </button>
+      <button type="button" id="btnRoleToggle" class="role-chip is-player" title="Перемкнути або розблокувати роль Майстра">
+        <span id="syncDot" class="sync-indicator" title="Стан синхронізації"></span>
+        <span id="roleLabel">Гравець</span>
+      </button>
+      <button type="button" id="btnHideHud" class="icon-btn is-compact" title="Приховати/показати весь інтерфейс (клавіша H / Р)">
+        <span aria-hidden="true">◉</span>
+        <span class="kbd-hint crumb-hide-sm">H</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Route / Ruler Readout -->
+  <div id="routeBanner" class="route-banner hud-layer is-hidden" role="status">
+    <span id="routeBannerText">Клікніть точки маршруту на карті</span>
+    <button type="button" id="btnClearRoute" class="close-btn" title="Скинути маршрут">✕</button>
+  </div>
+
+  <!-- Left Collapsible GM Dock (GM Only) -->
+  <aside id="gmDock" class="gm-dock hud-layer is-collapsed" aria-label="Інструменти Майстра">
+    <div class="dock-header">
+      <span class="dock-title">Консоль Майстра</span>
+      <button type="button" id="btnCloseGmDock" class="close-btn" title="Згорнути панель">✕</button>
+    </div>
+    <div id="gmDockTabs" class="dock-tabs" role="tablist"></div>
+    <div id="gmDockBody" class="dock-body"></div>
+  </aside>
+
+  <!-- Right Floating Inspector Card -->
+  <aside id="inspectorPanel" class="inspector-panel hud-layer is-hidden" aria-label="Інформація про об'єкт">
+    <div class="inspector-head">
+      <div>
+        <div id="inspectorKind" class="inspector-kind">Локація</div>
+        <h2 id="inspectorTitle" class="inspector-title">Назва</h2>
+      </div>
+      <button type="button" id="btnCloseInspector" class="close-btn" title="Закрити">✕</button>
+    </div>
+    <div id="inspectorBody" class="inspector-body"></div>
+  </aside>
+
+  <!-- Region Category Legend / Filter Bar (Tier 2) -->
+  <div id="regionLegend" class="region-legend hud-layer" hidden aria-label="Фільтр об'єктів карти"></div>
+
+  <!-- Multi-Floor Vertical Switcher (Tier 3 Tabletop) -->
+  <aside id="floorSwitcher" class="floor-switcher hud-layer" hidden aria-label="Поверхи та яруси споруди"></aside>
+
+  <!-- Scale Indicator (Tier 2 & Tier 3) -->
+  <div id="scaleIndicator" class="scale-indicator hud-layer" hidden>
+    <div id="scaleBar" class="scale-bar"></div>
+    <div id="scaleLabel" class="scale-label">5 км</div>
+  </div>
+
+  <!-- Bottom Floating Contextual Toolbar -->
+  <div id="bottomDock" class="bottom-dock hud-layer" role="toolbar" aria-label="Інструменти навігації"></div>
+
+  <!-- Slide-up Vitruvia 2D Crystal Dice Drawer (Tier 3) -->
+  <section id="diceDrawer" class="dice-drawer hud-layer is-hidden" aria-label="Кубики Вітрувія">
+    <div class="dice-head">
+      <span class="dock-title" style="color: var(--accent-jade);">Кубики Вітрувія • 2D Кристали</span>
+      <button type="button" id="btnCloseDice" class="close-btn" title="Сховати кубики">✕</button>
+    </div>
+    <div id="diceDrawerBody" class="dice-body"></div>
+  </section>
+
+  <!-- Restore HUD Pill (visible only when .hud-hidden is active) -->
+  <button type="button" id="btnRestoreHud" class="hud-restore-pill" title="Показати інтерфейс (H / Р)">
+    <span>👁 UI</span>
+    <span class="kbd-hint">H</span>
+  </button>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- Standalone GM Auth Dialog -->
+  <dialog id="gmAuthDialog" class="map-dialog">
+    <form method="dialog" id="gmAuthForm" class="dialog-inner">
+      <h3>Доступ Майстра</h3>
+      <p class="inspector-desc" style="font-size:12px;">Введіть ключ Майстра для редагування димки, міток і тактичного столу. У вкладці Листа Персонажа роль синхронізується автоматично.</p>
+      <div class="field-group">
+        <label for="gmPassInput">Ключ доступу</label>
+        <input id="gmPassInput" class="field-input" type="password" placeholder="Введіть ключ..." autocomplete="off" />
+      </div>
+      <div id="gmAuthError" style="font-size:11px; color: var(--accent-danger);" hidden>Невірний ключ.</div>
+      <div class="btn-row">
+        <button type="button" id="btnGmAuthCancel" class="panel-btn">Скасувати</button>
+        <button type="submit" id="btnGmAuthSubmit" class="panel-btn is-primary">Увійти</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hidden file input for GM JSON import & custom tabletop background -->
+  <input id="hiddenJsonImport" type="file" accept="application/json,.json" hidden />
+  <input id="hiddenBgUpload" type="file" accept="image/*" hidden />
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
